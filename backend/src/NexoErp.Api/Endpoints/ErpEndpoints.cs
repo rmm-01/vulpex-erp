@@ -12,9 +12,22 @@ public static class ErpEndpoints
 
     public static void MapErpEndpoints(this WebApplication app)
     {
+        app.MapGet("/api/salud", async (NexoErp.Api.Data.ErpDatabase db) =>
+        {
+            var fila = await db.QueryOneAsync("SELECT COUNT(*) AS tablas FROM sqlite_master WHERE type = 'table'");
+            return Results.Ok(new
+            {
+                ok = true,
+                servicio = "Nexo ERP",
+                version = "1.0.0",
+                esquema = await db.UltimaMigracionAsync(),
+                tablas = fila?["tablas"],
+            });
+        });
+
         // Autenticación y administración
-        app.MapPost("/api/auth/login", async (LoginRequest peticion, AuthService auth) =>
-            Results.Ok(await auth.LoginAsync(peticion.Usuario, peticion.Password)));
+        app.MapPost("/api/auth/login", async (HttpContext ctx, LoginRequest peticion, AuthService auth) =>
+            Results.Ok(await auth.LoginAsync(peticion.Usuario, peticion.Password, ctx.Connection.RemoteIpAddress?.ToString())));
 
         app.MapGet("/api/auth/perfil", (HttpContext ctx) => Results.Ok(new
         {
@@ -37,19 +50,19 @@ public static class ErpEndpoints
             Results.Ok(await auditoria.ListarAsync(entidad, limite ?? 100))).RequireAuthorization("Admin");
 
         // Catálogos
-        app.MapGet("/api/clientes", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarClientesAsync(q))).RequireAuthorization();
+        app.MapGet("/api/clientes", async (CatalogosService catalogos, string? q, int? limite, int? desplazamiento) => Results.Ok(await catalogos.ListarClientesAsync(q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapPost("/api/clientes", async (HttpContext ctx, ClienteRequest peticion, CatalogosService catalogos) =>
             Results.Ok(await catalogos.CrearClienteAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
         app.MapPut("/api/clientes/{id:long}", async (HttpContext ctx, long id, ClienteRequest peticion, CatalogosService catalogos) =>
             Results.Ok(await catalogos.ActualizarClienteAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
 
-        app.MapGet("/api/proveedores", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarProveedoresAsync(q))).RequireAuthorization();
+        app.MapGet("/api/proveedores", async (CatalogosService catalogos, string? q, int? limite, int? desplazamiento) => Results.Ok(await catalogos.ListarProveedoresAsync(q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapPost("/api/proveedores", async (HttpContext ctx, ProveedorRequest peticion, CatalogosService catalogos) =>
             Results.Ok(await catalogos.CrearProveedorAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
         app.MapPut("/api/proveedores/{id:long}", async (HttpContext ctx, long id, ProveedorRequest peticion, CatalogosService catalogos) =>
             Results.Ok(await catalogos.ActualizarProveedorAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
 
-        app.MapGet("/api/productos", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarProductosAsync(q))).RequireAuthorization();
+        app.MapGet("/api/productos", async (CatalogosService catalogos, string? q, int? limite, int? desplazamiento) => Results.Ok(await catalogos.ListarProductosAsync(q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapPost("/api/productos", async (HttpContext ctx, ProductoRequest peticion, CatalogosService catalogos) =>
             Results.Ok(await catalogos.CrearProductoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("CatalogoProductos");
         app.MapPut("/api/productos/{id:long}", async (HttpContext ctx, long id, ProductoRequest peticion, CatalogosService catalogos) =>
@@ -59,18 +72,18 @@ public static class ErpEndpoints
             Results.Ok(await catalogos.CrearAlmacenAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Admin");
 
         // Inventario y kardex
-        app.MapGet("/api/stock", async (InventarioService inv, long? almacenId, string? q) =>
-            Results.Ok(await inv.ListarStockAsync(almacenId, q))).RequireAuthorization();
-        app.MapGet("/api/stock/movimientos", async (InventarioService inv, long? productoId, long? almacenId, int? limite) =>
-            Results.Ok(await inv.ListarMovimientosAsync(productoId, almacenId, limite ?? 100))).RequireAuthorization();
+        app.MapGet("/api/stock", async (InventarioService inv, long? almacenId, string? q, int? limite, int? desplazamiento) =>
+            Results.Ok(await inv.ListarStockAsync(almacenId, q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
+        app.MapGet("/api/stock/movimientos", async (InventarioService inv, long? productoId, long? almacenId, int? limite, int? desplazamiento) =>
+            Results.Ok(await inv.ListarMovimientosAsync(productoId, almacenId, limite ?? 100, desplazamiento ?? 0))).RequireAuthorization();
         app.MapPost("/api/stock/movimientos", async (HttpContext ctx, MovimientoRequest peticion, InventarioService inv) =>
             Results.Ok(await inv.RegistrarMovimientoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Almacen");
         app.MapPost("/api/stock/transferir", async (HttpContext ctx, TransferenciaRequest peticion, InventarioService inv) =>
             Results.Ok(await inv.TransferirAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Almacen");
 
         // Comercial: pedidos de venta
-        app.MapGet("/api/pedidos-venta", async (VentasService ventas, string? estado, string? q) =>
-            Results.Ok(await ventas.ListarPedidosAsync(estado, q))).RequireAuthorization();
+        app.MapGet("/api/pedidos-venta", async (VentasService ventas, string? estado, string? q, int? limite, int? desplazamiento) =>
+            Results.Ok(await ventas.ListarPedidosAsync(estado, q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapGet("/api/pedidos-venta/{id:long}", async (long id, VentasService ventas) =>
             Results.Ok(await ventas.ObtenerPedidoAsync(id))).RequireAuthorization();
         app.MapPost("/api/pedidos-venta", async (HttpContext ctx, PedidoRequest peticion, VentasService ventas) =>
@@ -83,8 +96,8 @@ public static class ErpEndpoints
             Results.Ok(await ventas.AnularPedidoAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
 
         // Facturación interna
-        app.MapGet("/api/comprobantes", async (VentasService ventas, string? estado, string? tipo, string? q) =>
-            Results.Ok(await ventas.ListarComprobantesAsync(estado, tipo, q))).RequireAuthorization();
+        app.MapGet("/api/comprobantes", async (VentasService ventas, string? estado, string? tipo, string? q, int? limite, int? desplazamiento) =>
+            Results.Ok(await ventas.ListarComprobantesAsync(estado, tipo, q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapGet("/api/series", async (VentasService ventas) => Results.Ok(await ventas.ListarSeriesAsync())).RequireAuthorization();
         app.MapPost("/api/comprobantes/desde-pedido/{pedidoId:long}", async (HttpContext ctx, long pedidoId, ComprobanteRequest? peticion, VentasService ventas) =>
             Results.Ok(await ventas.EmitirComprobanteAsync(pedidoId, peticion?.Tipo, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
@@ -92,8 +105,8 @@ public static class ErpEndpoints
             Results.Ok(await ventas.AnularComprobanteAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
 
         // Compras
-        app.MapGet("/api/ordenes-compra", async (ComprasService compras, string? estado, string? q) =>
-            Results.Ok(await compras.ListarOrdenesAsync(estado, q))).RequireAuthorization();
+        app.MapGet("/api/ordenes-compra", async (ComprasService compras, string? estado, string? q, int? limite, int? desplazamiento) =>
+            Results.Ok(await compras.ListarOrdenesAsync(estado, q, limite ?? 200, desplazamiento ?? 0))).RequireAuthorization();
         app.MapGet("/api/ordenes-compra/{id:long}", async (long id, ComprasService compras) =>
             Results.Ok(await compras.ObtenerOrdenAsync(id))).RequireAuthorization();
         app.MapPost("/api/ordenes-compra", async (HttpContext ctx, OrdenCompraRequest peticion, ComprasService compras) =>

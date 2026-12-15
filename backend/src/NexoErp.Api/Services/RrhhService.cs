@@ -33,7 +33,8 @@ public sealed class RrhhService
             INSERT INTO empleados (documento, nombre, cargo, area, fecha_ingreso, activo, sueldo)
             VALUES (@d, @n, @c, @a, @f, 1, @s) RETURNING id
             """, ("@d", p.Documento.Trim()), ("@n", p.Nombre.Trim()), ("@c", p.Cargo.Trim()), ("@a", p.Area.Trim()),
-            ("@f", string.IsNullOrWhiteSpace(p.FechaIngreso) ? DateTime.UtcNow.ToString("yyyy-MM-dd") : p.FechaIngreso!), ("@s", p.Sueldo ?? 0));
+            ("@f", string.IsNullOrWhiteSpace(p.FechaIngreso) ? DateTime.UtcNow.ToString("yyyy-MM-dd") : p.FechaIngreso!),
+            ("@s", Math.Round(p.Sueldo ?? 0, 2, MidpointRounding.AwayFromZero)));
         await _auditoria.RegistrarAsync(actorId, actor, "CREAR", "empleados", id.ToString(), p.Nombre.Trim());
         return (await _db.QueryOneAsync("SELECT id, documento, nombre, cargo, area, fecha_ingreso AS fechaIngreso, activo, sueldo FROM empleados WHERE id = @id", ("@id", id)))!;
     }
@@ -51,7 +52,7 @@ public sealed class RrhhService
             WHERE id = @id
             """, ("@d", p.Documento.Trim()), ("@n", p.Nombre.Trim()), ("@c", p.Cargo.Trim()), ("@a", p.Area.Trim()),
             ("@f", string.IsNullOrWhiteSpace(p.FechaIngreso) ? Convert.ToString(actual["fecha_ingreso"]) : p.FechaIngreso!), ("@ac", activo ? 1 : 0),
-            ("@s", p.Sueldo ?? Convert.ToDecimal(actual["sueldo"])), ("@id", id));
+            ("@s", Math.Round(p.Sueldo ?? Convert.ToDecimal(actual["sueldo"], System.Globalization.CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero)), ("@id", id));
         await _auditoria.RegistrarAsync(actorId, actor, "ACTUALIZAR", "empleados", id.ToString(), p.Nombre.Trim());
         return (await _db.QueryOneAsync("SELECT id, documento, nombre, cargo, area, fecha_ingreso AS fechaIngreso, activo, sueldo FROM empleados WHERE id = @id", ("@id", id)))!;
     }

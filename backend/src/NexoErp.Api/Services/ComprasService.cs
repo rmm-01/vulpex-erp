@@ -16,7 +16,7 @@ public sealed class ComprasService
         _auditoria = auditoria;
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarOrdenesAsync(string? estado, string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarOrdenesAsync(string? estado, string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT o.id, o.numero, o.proveedor_id AS proveedorId, pr.nombre AS proveedor, o.fecha, o.estado,
@@ -28,7 +28,9 @@ public sealed class ComprasService
             WHERE (@estado IS NULL OR o.estado = @estado)
               AND (@q = '%%' OR o.numero LIKE @q OR pr.nombre LIKE @q)
             ORDER BY o.fecha DESC, o.id DESC
-            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@q", $"%{(q ?? string.Empty).Trim()}%"));
+            LIMIT @lim OFFSET @off
+            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@q", $"%{(q ?? string.Empty).Trim()}%"),
+            ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> ObtenerOrdenAsync(long id)
@@ -54,7 +56,7 @@ public sealed class ComprasService
     {
         if (p.Lineas is null || p.Lineas.Count == 0) throw ErpException.Invalido("lineas-requeridas", "La orden debe tener al menos una línea.");
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var proveedor = await _db.QueryOneAsync(conexion, tx, "SELECT id, nombre FROM proveedores WHERE id = @id", ("@id", p.ProveedorId))
             ?? throw ErpException.NoEncontrado("Proveedor no encontrado.");
         var lineas = new List<(long ProductoId, decimal Cantidad, decimal Costo, decimal Subtotal)>();
@@ -63,15 +65,15 @@ public sealed class ComprasService
             if (linea.Cantidad <= 0) throw ErpException.Invalido("cantidad-invalida", "Las cantidades deben ser mayores a cero.");
             var producto = await _db.QueryOneAsync(conexion, tx, "SELECT id, costo FROM productos WHERE id = @id", ("@id", linea.ProductoId))
                 ?? throw ErpException.NoEncontrado($"Producto {linea.ProductoId} no encontrado.");
-            var costo = linea.CostoUnitario ?? Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture);
+            var costo = Math.Round(linea.CostoUnitario ?? Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
             if (costo < 0) throw ErpException.Invalido("costo-invalido", "El costo unitario no puede ser negativo.");
-            lineas.Add((linea.ProductoId, linea.Cantidad, costo, Math.Round(linea.Cantidad * costo, 2)));
+            lineas.Add((linea.ProductoId, linea.Cantidad, costo, Math.Round(linea.Cantidad * costo, 2, MidpointRounding.AwayFromZero)));
         }
-        var subtotal = lineas.Sum(l => l.Subtotal);
-        var igv = Math.Round(subtotal * 0.18m, 2);
-        var total = subtotal + igv;
-        var maxId = await _db.ScalarLongAsync(conexion, tx, "SELECT COALESCE(MAX(id), 0) FROM ordenes_compra");
-        var numero = $"OC-{maxId + 1:0000}";
+        var subtotal = Math.Round(lineas.Sum(l => l.Subtotal), 2, MidpointRounding.AwayFromZero);
+        var igv = Math.Round(subtotal * 0.18m, 2, MidpointRounding.AwayFromZero);
+        var total = Math.Round(subtotal + igv, 2, MidpointRounding.AwayFromZero);
+        var secuencia = await _db.SiguienteSecuenciaAsync(conexion, tx, "ordenes_compra");
+        var numero = $"OC-{secuencia:0000}";
         var id = await _db.ScalarLongAsync(conexion, tx, """
             INSERT INTO ordenes_compra (numero, proveedor_id, fecha, estado, moneda, subtotal, igv, total, usuario_id, observacion)
             VALUES (@num, @prov, @f, 'pendiente', 'USD', @sub, @igv, @tot, @u, @obs) RETURNING id
@@ -83,15 +85,15 @@ public sealed class ComprasService
                 VALUES (@ord, @prod, @cant, @costo, @sub)
                 """, ("@ord", id), ("@prod", l.ProductoId), ("@cant", l.Cantidad), ("@costo", l.Costo), ("@sub", l.Subtotal));
         }
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "CREAR", "ordenes_compra", id.ToString(), $"{numero} para {proveedor["nombre"]}");
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "CREAR", "ordenes_compra", id.ToString(), $"{numero} para {proveedor["nombre"]}");
         return await ObtenerOrdenAsync(id);
     }
 
     public async Task<Dictionary<string, object?>> RecibirOrdenAsync(long id, long? almacenId, long usuarioId, string usuario)
     {
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var orden = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM ordenes_compra WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Orden de compra no encontrada.");
         if (Convert.ToString(orden["estado"]) != "pendiente")
@@ -105,19 +107,22 @@ public sealed class ComprasService
                 Convert.ToDecimal(linea["costo"], CultureInfo.InvariantCulture), $"Recepción {orden["numero"]}", Convert.ToString(orden["numero"])!, usuarioId);
         }
         await _db.ExecAsync(conexion, tx, "UPDATE ordenes_compra SET estado = 'recibida' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "RECIBIR", "ordenes_compra", id.ToString(), Convert.ToString(orden["numero"]) ?? string.Empty);
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "RECIBIR", "ordenes_compra", id.ToString(), Convert.ToString(orden["numero"]));
         return await ObtenerOrdenAsync(id);
     }
 
     public async Task<Dictionary<string, object?>> AnularOrdenAsync(long id, long usuarioId, string usuario)
     {
-        var orden = await _db.QueryOneAsync("SELECT id, numero, estado FROM ordenes_compra WHERE id = @id", ("@id", id))
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var orden = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM ordenes_compra WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Orden de compra no encontrada.");
         if (Convert.ToString(orden["estado"]) != "pendiente")
             throw ErpException.Conflicto("estado-invalido", "Solo se puede anular una orden pendiente.");
-        await _db.ExecAsync("UPDATE ordenes_compra SET estado = 'anulada' WHERE id = @id", ("@id", id));
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "ANULAR", "ordenes_compra", id.ToString(), Convert.ToString(orden["numero"]));
+        await _db.ExecAsync(conexion, tx, "UPDATE ordenes_compra SET estado = 'anulada' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "ANULAR", "ordenes_compra", id.ToString(), Convert.ToString(orden["numero"]) ?? string.Empty);
+        tx.Commit();
         return await ObtenerOrdenAsync(id);
     }
 }

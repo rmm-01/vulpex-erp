@@ -17,7 +17,7 @@ public sealed class InventarioService
         _auditoria = auditoria;
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarStockAsync(long? almacenId, string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarStockAsync(long? almacenId, string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT s.id, s.producto_id AS productoId, p.codigo, p.nombre AS producto, p.categoria, p.unidad,
@@ -30,10 +30,12 @@ public sealed class InventarioService
             WHERE (@almacenId IS NULL OR s.almacen_id = @almacenId)
               AND (@q = '%%' OR p.codigo LIKE @q OR p.nombre LIKE @q OR a.nombre LIKE @q)
             ORDER BY bajoMinimo DESC, p.nombre, a.nombre
-            """, ("@almacenId", almacenId), ("@q", $"%{(q ?? string.Empty).Trim()}%"));
+            LIMIT @lim OFFSET @off
+            """, ("@almacenId", almacenId), ("@q", $"%{(q ?? string.Empty).Trim()}%"),
+            ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarMovimientosAsync(long? productoId, long? almacenId, int limite)
+    public async Task<List<Dictionary<string, object?>>> ListarMovimientosAsync(long? productoId, long? almacenId, int limite, int desplazamiento = 0)
     {
         limite = Math.Clamp(limite, 1, 500);
         return await _db.QueryAsync("""
@@ -47,8 +49,8 @@ public sealed class InventarioService
             WHERE (@productoId IS NULL OR m.producto_id = @productoId)
               AND (@almacenId IS NULL OR m.almacen_id = @almacenId)
             ORDER BY m.id DESC
-            LIMIT @lim
-            """, ("@productoId", productoId), ("@almacenId", almacenId), ("@lim", limite));
+            LIMIT @lim OFFSET @off
+            """, ("@productoId", productoId), ("@almacenId", almacenId), ("@lim", limite), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> RegistrarMovimientoAsync(MovimientoRequest p, long usuarioId, string usuario)
@@ -64,13 +66,13 @@ public sealed class InventarioService
             throw ErpException.Invalido("motivo-requerido", "El motivo del movimiento es obligatorio.");
 
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var producto = await _db.QueryOneAsync(conexion, tx, "SELECT id, nombre, costo FROM productos WHERE id = @p", ("@p", p.ProductoId))
             ?? throw ErpException.NoEncontrado("Producto no encontrado.");
         _ = await _db.QueryOneAsync(conexion, tx, "SELECT id FROM almacenes WHERE id = @a", ("@a", p.AlmacenId))
             ?? throw ErpException.NoEncontrado("Almacén no encontrado.");
 
-        var costo = p.CostoUnitario ?? Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture);
+        var costo = Math.Round(p.CostoUnitario ?? Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
         var referencia = string.IsNullOrWhiteSpace(p.Referencia) ? "MANUAL" : p.Referencia.Trim();
 
         if (tipo == "entrada")
@@ -93,15 +95,15 @@ public sealed class InventarioService
                 await StockHelper.SalidaAsync(_db, conexion, tx, p.ProductoId, p.AlmacenId, -delta, "ajuste", p.Motivo.Trim(), referencia, usuarioId, costo);
         }
 
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "MOVIMIENTO", "stock", p.ProductoId.ToString(), $"{tipo} {p.Cantidad} de {producto["nombre"]}");
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "MOVIMIENTO", "stock", p.ProductoId.ToString(), $"{tipo} {p.Cantidad} de {producto["nombre"]}");
         return (await _db.QueryOneAsync("""
             SELECT m.id, m.fecha, m.tipo, m.cantidad, m.motivo, m.referencia, p.nombre AS producto, a.nombre AS almacen
             FROM movimientos_stock m
             JOIN productos p ON p.id = m.producto_id
             JOIN almacenes a ON a.id = m.almacen_id
-            WHERE m.id = (SELECT MAX(id) FROM movimientos_stock WHERE usuario_id = @u)
-            """, ("@u", usuarioId))) ?? new Dictionary<string, object?>();
+            ORDER BY m.id DESC LIMIT 1
+            """)) ?? new Dictionary<string, object?>();
     }
 
     public async Task<Dictionary<string, object?>> TransferirAsync(TransferenciaRequest p, long usuarioId, string usuario)
@@ -111,7 +113,7 @@ public sealed class InventarioService
         if (string.IsNullOrWhiteSpace(p.Motivo)) throw ErpException.Invalido("motivo-requerido", "El motivo de la transferencia es obligatorio.");
 
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var producto = await _db.QueryOneAsync(conexion, tx, "SELECT id, nombre, costo FROM productos WHERE id = @p", ("@p", p.ProductoId))
             ?? throw ErpException.NoEncontrado("Producto no encontrado.");
         _ = await _db.QueryOneAsync(conexion, tx, "SELECT id FROM almacenes WHERE id = @a", ("@a", p.AlmacenDestinoId))
@@ -122,8 +124,8 @@ public sealed class InventarioService
         var error = await StockHelper.SalidaAsync(_db, conexion, tx, p.ProductoId, p.AlmacenOrigenId, p.Cantidad, "transferencia_salida", p.Motivo.Trim(), referencia, usuarioId, costo);
         if (error is not null) throw ErpException.Conflicto("stock-insuficiente", error);
         await StockHelper.EntradaAsync(_db, conexion, tx, p.ProductoId, p.AlmacenDestinoId, p.Cantidad, costo, p.Motivo.Trim(), referencia, usuarioId);
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "TRANSFERENCIA", "stock", p.ProductoId.ToString(), $"{p.Cantidad} de {producto["nombre"]}");
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "TRANSFERENCIA", "stock", p.ProductoId.ToString(), $"{p.Cantidad} de {producto["nombre"]}");
         return new Dictionary<string, object?> { ["ok"] = true, ["referencia"] = referencia };
     }
 }
@@ -132,13 +134,11 @@ internal static class StockHelper
 {
     public static async Task EntradaAsync(ErpDatabase db, SqliteConnection conexion, SqliteTransaction tx, long productoId, long almacenId, decimal cantidad, decimal costo, string motivo, string referencia, long? usuarioId)
     {
-        var fila = await db.QueryOneAsync(conexion, tx, "SELECT cantidad FROM stock WHERE producto_id = @p AND almacen_id = @a", ("@p", productoId), ("@a", almacenId));
-        var actual = fila is null ? 0m : Convert.ToDecimal(fila["cantidad"], CultureInfo.InvariantCulture);
-        var nuevo = actual + cantidad;
+        // Upsert aritmético atómico: SUMAR sobre el valor actual dentro de la misma sentencia.
         await db.ExecAsync(conexion, tx, """
             INSERT INTO stock (producto_id, almacen_id, cantidad) VALUES (@p, @a, @c)
-            ON CONFLICT(producto_id, almacen_id) DO UPDATE SET cantidad = excluded.cantidad
-            """, ("@p", productoId), ("@a", almacenId), ("@c", nuevo));
+            ON CONFLICT(producto_id, almacen_id) DO UPDATE SET cantidad = stock.cantidad + excluded.cantidad
+            """, ("@p", productoId), ("@a", almacenId), ("@c", cantidad));
         await db.ExecAsync(conexion, tx, """
             INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
             VALUES (@f, @p, @a, 'entrada', @c, @costo, @m, @ref, @u)
@@ -149,17 +149,17 @@ internal static class StockHelper
     {
         var producto = await db.QueryOneAsync(conexion, tx, "SELECT nombre FROM productos WHERE id = @p", ("@p", productoId))
             ?? throw ErpException.NoEncontrado("Producto no encontrado.");
-        var fila = await db.QueryOneAsync(conexion, tx, "SELECT cantidad FROM stock WHERE producto_id = @p AND almacen_id = @a", ("@p", productoId), ("@a", almacenId));
-        var actual = fila is null ? 0m : Convert.ToDecimal(fila["cantidad"], CultureInfo.InvariantCulture);
-        if (actual < cantidad)
+        // Descuento condicional atómico: la base solo resta si hay saldo suficiente.
+        var filasAfectadas = await db.ExecAsync(conexion, tx, """
+            UPDATE stock SET cantidad = cantidad - @c
+            WHERE producto_id = @p AND almacen_id = @a AND cantidad >= @c
+            """, ("@c", cantidad), ("@p", productoId), ("@a", almacenId));
+        if (filasAfectadas == 0)
         {
+            var fila = await db.QueryOneAsync(conexion, tx, "SELECT cantidad FROM stock WHERE producto_id = @p AND almacen_id = @a", ("@p", productoId), ("@a", almacenId));
+            var actual = fila is null ? 0m : Convert.ToDecimal(fila["cantidad"], CultureInfo.InvariantCulture);
             return $"Stock insuficiente para {producto["nombre"]}: disponible {actual:0.##}, requerido {cantidad:0.##}.";
         }
-        var nuevo = actual - cantidad;
-        await db.ExecAsync(conexion, tx, """
-            INSERT INTO stock (producto_id, almacen_id, cantidad) VALUES (@p, @a, @c)
-            ON CONFLICT(producto_id, almacen_id) DO UPDATE SET cantidad = excluded.cantidad
-            """, ("@p", productoId), ("@a", almacenId), ("@c", nuevo));
         await db.ExecAsync(conexion, tx, """
             INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
             VALUES (@f, @p, @a, @t, @c, @costo, @m, @ref, @u)

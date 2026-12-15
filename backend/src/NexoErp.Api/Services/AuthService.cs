@@ -14,28 +14,43 @@ public sealed class AuthService
     private readonly ErpDatabase _db;
     private readonly JwtTokens _tokens;
     private readonly AuditoriaService _auditoria;
+    private readonly LoginRateLimiter _limitador;
 
-    public AuthService(ErpDatabase db, JwtTokens tokens, AuditoriaService auditoria)
+    public AuthService(ErpDatabase db, JwtTokens tokens, AuditoriaService auditoria, LoginRateLimiter limitador)
     {
         _db = db;
         _tokens = tokens;
         _auditoria = auditoria;
+        _limitador = limitador;
     }
 
-    public async Task<Dictionary<string, object?>> LoginAsync(string? usuario, string? password)
+    public async Task<Dictionary<string, object?>> LoginAsync(string? usuario, string? password, string? ip = null)
     {
         if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(password))
         {
             throw ErpException.Invalido("credenciales-requeridas", "Usuario y contraseña son obligatorios.");
         }
+        var claveLimite = $"{usuario.Trim().ToLowerInvariant()}|{ip ?? "local"}";
+        if (_limitador.EstaBloqueado(claveLimite, out var espera))
+        {
+            throw new ErpException(StatusCodes.Status429TooManyRequests, "demasiados-intentos",
+                $"Demasiados intentos fallidos. Reintenta en {(int)Math.Ceiling(espera.TotalSeconds)} segundos.");
+        }
         var fila = await _db.QueryOneAsync(
-            "SELECT id, usuario, nombre, rol, password_hash AS passwordHash, activo FROM usuarios WHERE usuario = @u",
+            "SELECT id, usuario, nombre, rol, password_hash AS passwordHash, activo, token_version AS tokenVersion FROM usuarios WHERE usuario = @u",
             ("@u", usuario.Trim()));
         if (fila is null || Convert.ToInt64(fila["activo"]) != 1 || !PasswordHasher.Verificar(password, Convert.ToString(fila["passwordHash"])!))
         {
+            _limitador.RegistrarFallo(claveLimite);
             throw ErpException.NoAutorizado("credenciales-invalidas", "Usuario o contraseña incorrectos.");
         }
-        var sesion = new UsuarioSesion(Convert.ToInt64(fila["id"]), Convert.ToString(fila["usuario"])!, Convert.ToString(fila["nombre"])!, Convert.ToString(fila["rol"])!);
+        _limitador.Limpiar(claveLimite);
+        var sesion = new UsuarioSesion(
+            Convert.ToInt64(fila["id"]),
+            Convert.ToString(fila["usuario"])!,
+            Convert.ToString(fila["nombre"])!,
+            Convert.ToString(fila["rol"])!,
+            Convert.ToInt32(fila["tokenVersion"]));
         await _auditoria.RegistrarAsync(sesion.Id, sesion.Usuario, "LOGIN", "auth", sesion.Id.ToString(), "Inicio de sesión");
         return new Dictionary<string, object?>
         {
@@ -57,9 +72,9 @@ public sealed class AuthService
         var usuario = peticion.Usuario?.Trim().ToLowerInvariant();
         var nombre = peticion.Nombre?.Trim();
         var rol = peticion.Rol?.Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(peticion.Password) || peticion.Password.Length < 6)
+        if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(peticion.Password) || peticion.Password.Length < 8)
         {
-            throw ErpException.Invalido("datos-invalidos", "Usuario, nombre y contraseña (mínimo 6 caracteres) son obligatorios.");
+            throw ErpException.Invalido("datos-invalidos", "Usuario, nombre y contraseña (mínimo 8 caracteres) son obligatorios.");
         }
         if (rol is null || !RolesValidos.Contains(rol))
         {
@@ -89,10 +104,16 @@ public sealed class AuthService
             throw ErpException.Conflicto("proteger-admin", "No se puede desactivar ni cambiar el rol del administrador principal.");
         }
         await _db.ExecAsync("UPDATE usuarios SET nombre = @n, rol = @r, activo = @a WHERE id = @id", ("@n", nombre), ("@r", rol), ("@a", activo ? 1 : 0), ("@id", id));
+        var revocarToken = !activo || rol != Convert.ToString(actual["rol"]);
         if (!string.IsNullOrWhiteSpace(peticion.Password))
         {
-            if (peticion.Password.Length < 6) throw ErpException.Invalido("password-corta", "La contraseña debe tener al menos 6 caracteres.");
+            if (peticion.Password.Length < 8) throw ErpException.Invalido("password-corta", "La contraseña debe tener al menos 8 caracteres.");
             await _db.ExecAsync("UPDATE usuarios SET password_hash = @p WHERE id = @id", ("@p", PasswordHasher.Hash(peticion.Password)), ("@id", id));
+            revocarToken = true;
+        }
+        if (revocarToken)
+        {
+            await _db.ExecAsync("UPDATE usuarios SET token_version = token_version + 1 WHERE id = @id", ("@id", id));
         }
         await _auditoria.RegistrarAsync(actorId, actor, "ACTUALIZAR", "usuarios", id.ToString(), $"Usuario {actual["usuario"]}");
         return (await _db.QueryOneAsync("SELECT id, usuario, nombre, rol, activo, creado_en AS creadoEn FROM usuarios WHERE id = @id", ("@id", id)))!;

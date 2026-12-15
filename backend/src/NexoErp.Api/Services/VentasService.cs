@@ -16,7 +16,7 @@ public sealed class VentasService
         _auditoria = auditoria;
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarPedidosAsync(string? estado, string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarPedidosAsync(string? estado, string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT p.id, p.numero, p.cliente_id AS clienteId, c.nombre AS cliente, p.fecha, p.estado,
@@ -28,7 +28,9 @@ public sealed class VentasService
             WHERE (@estado IS NULL OR p.estado = @estado)
               AND (@q = '%%' OR p.numero LIKE @q OR c.nombre LIKE @q)
             ORDER BY p.fecha DESC, p.id DESC
-            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@q", $"%{(q ?? string.Empty).Trim()}%"));
+            LIMIT @lim OFFSET @off
+            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@q", $"%{(q ?? string.Empty).Trim()}%"),
+            ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> ObtenerPedidoAsync(long id)
@@ -59,7 +61,7 @@ public sealed class VentasService
     {
         if (p.Lineas is null || p.Lineas.Count == 0) throw ErpException.Invalido("lineas-requeridas", "El pedido debe tener al menos una línea.");
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var cliente = await _db.QueryOneAsync(conexion, tx, "SELECT id, nombre FROM clientes WHERE id = @id", ("@id", p.ClienteId))
             ?? throw ErpException.NoEncontrado("Cliente no encontrado.");
 
@@ -69,16 +71,16 @@ public sealed class VentasService
             if (linea.Cantidad <= 0) throw ErpException.Invalido("cantidad-invalida", "Las cantidades deben ser mayores a cero.");
             var producto = await _db.QueryOneAsync(conexion, tx, "SELECT id, nombre, precio FROM productos WHERE id = @id", ("@id", linea.ProductoId))
                 ?? throw ErpException.NoEncontrado($"Producto {linea.ProductoId} no encontrado.");
-            var precio = linea.PrecioUnitario ?? Convert.ToDecimal(producto["precio"], CultureInfo.InvariantCulture);
+            var precio = Math.Round(linea.PrecioUnitario ?? Convert.ToDecimal(producto["precio"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
             if (precio < 0) throw ErpException.Invalido("precio-invalido", "El precio unitario no puede ser negativo.");
-            lineas.Add((linea.ProductoId, linea.Cantidad, precio, Math.Round(linea.Cantidad * precio, 2)));
+            lineas.Add((linea.ProductoId, linea.Cantidad, precio, Math.Round(linea.Cantidad * precio, 2, MidpointRounding.AwayFromZero)));
         }
 
-        var subtotal = lineas.Sum(l => l.Subtotal);
-        var igv = Math.Round(subtotal * 0.18m, 2);
-        var total = subtotal + igv;
-        var maxId = await _db.ScalarLongAsync(conexion, tx, "SELECT COALESCE(MAX(id), 0) FROM pedidos_venta");
-        var numero = $"PV-{maxId + 1:0000}";
+        var subtotal = Math.Round(lineas.Sum(l => l.Subtotal), 2, MidpointRounding.AwayFromZero);
+        var igv = Math.Round(subtotal * 0.18m, 2, MidpointRounding.AwayFromZero);
+        var total = Math.Round(subtotal + igv, 2, MidpointRounding.AwayFromZero);
+        var secuencia = await _db.SiguienteSecuenciaAsync(conexion, tx, "pedidos_venta");
+        var numero = $"PV-{secuencia:0000}";
         var id = await _db.ScalarLongAsync(conexion, tx, """
             INSERT INTO pedidos_venta (numero, cliente_id, fecha, estado, moneda, subtotal, igv, total, usuario_id, observacion)
             VALUES (@num, @cli, @f, 'borrador', 'USD', @sub, @igv, @tot, @u, @obs) RETURNING id
@@ -90,26 +92,29 @@ public sealed class VentasService
                 VALUES (@ped, @prod, @cant, @precio, @sub)
                 """, ("@ped", id), ("@prod", l.ProductoId), ("@cant", l.Cantidad), ("@precio", l.Precio), ("@sub", l.Subtotal));
         }
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "CREAR", "pedidos_venta", id.ToString(), $"{numero} para {cliente["nombre"]}");
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "CREAR", "pedidos_venta", id.ToString(), $"{numero} para {cliente["nombre"]}");
         return await ObtenerPedidoAsync(id);
     }
 
     public async Task<Dictionary<string, object?>> ConfirmarPedidoAsync(long id, long usuarioId, string usuario)
     {
-        var pedido = await _db.QueryOneAsync("SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", id))
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var pedido = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Pedido no encontrado.");
         if (Convert.ToString(pedido["estado"]) != "borrador")
             throw ErpException.Conflicto("estado-invalido", "Solo se puede confirmar un pedido en borrador.");
-        await _db.ExecAsync("UPDATE pedidos_venta SET estado = 'confirmado' WHERE id = @id", ("@id", id));
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "CONFIRMAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]));
+        await _db.ExecAsync(conexion, tx, "UPDATE pedidos_venta SET estado = 'confirmado' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "CONFIRMAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]) ?? string.Empty);
+        tx.Commit();
         return await ObtenerPedidoAsync(id);
     }
 
     public async Task<Dictionary<string, object?>> DespacharPedidoAsync(long id, long? almacenId, long usuarioId, string usuario)
     {
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var pedido = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Pedido no encontrado.");
         if (Convert.ToString(pedido["estado"]) != "confirmado")
@@ -129,23 +134,26 @@ public sealed class VentasService
             if (error is not null) throw ErpException.Conflicto("stock-insuficiente", error);
         }
         await _db.ExecAsync(conexion, tx, "UPDATE pedidos_venta SET estado = 'despachado' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "DESPACHAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]) ?? string.Empty);
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "DESPACHAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]));
         return await ObtenerPedidoAsync(id);
     }
 
     public async Task<Dictionary<string, object?>> AnularPedidoAsync(long id, long usuarioId, string usuario)
     {
-        var pedido = await _db.QueryOneAsync("SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", id))
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var pedido = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Pedido no encontrado.");
         if (Convert.ToString(pedido["estado"]) is "despachado" or "anulado")
             throw ErpException.Conflicto("estado-invalido", "No se puede anular un pedido despachado o ya anulado.");
-        await _db.ExecAsync("UPDATE pedidos_venta SET estado = 'anulado' WHERE id = @id", ("@id", id));
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "ANULAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]));
+        await _db.ExecAsync(conexion, tx, "UPDATE pedidos_venta SET estado = 'anulado' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "ANULAR", "pedidos_venta", id.ToString(), Convert.ToString(pedido["numero"]) ?? string.Empty);
+        tx.Commit();
         return await ObtenerPedidoAsync(id);
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarComprobantesAsync(string? estado, string? tipo, string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarComprobantesAsync(string? estado, string? tipo, string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT co.id, co.tipo, co.serie, co.numero,
@@ -159,7 +167,9 @@ public sealed class VentasService
               AND (@tipo IS NULL OR co.tipo = @tipo)
               AND (@q = '%%' OR c.nombre LIKE @q OR co.serie LIKE @q)
             ORDER BY co.fecha DESC, co.id DESC
-            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@tipo", string.IsNullOrWhiteSpace(tipo) ? null : tipo), ("@q", $"%{(q ?? string.Empty).Trim()}%"));
+            LIMIT @lim OFFSET @off
+            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado), ("@tipo", string.IsNullOrWhiteSpace(tipo) ? null : tipo),
+            ("@q", $"%{(q ?? string.Empty).Trim()}%"), ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<List<Dictionary<string, object?>>> ListarSeriesAsync() =>
@@ -171,7 +181,7 @@ public sealed class VentasService
         if (tipo is not ("factura" or "boleta")) throw ErpException.Invalido("tipo-invalido", "El tipo debe ser factura o boleta.");
 
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var pedido = await _db.QueryOneAsync(conexion, tx, """
             SELECT p.id, p.numero, p.cliente_id AS clienteId, p.estado, p.subtotal, p.igv, p.total
             FROM pedidos_venta p WHERE p.id = @id
@@ -189,8 +199,8 @@ public sealed class VentasService
             VALUES (@tipo, @serie, @num, @f, @cli, @ped, @sub, @igv, @tot, 'emitido', @u) RETURNING id
             """, ("@tipo", tipo), ("@serie", Convert.ToString(serie["serie"])), ("@num", numero), ("@f", fecha), ("@cli", pedido["clienteId"]),
             ("@ped", pedidoId), ("@sub", pedido["subtotal"]), ("@igv", pedido["igv"]), ("@tot", pedido["total"]), ("@u", usuarioId));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "EMITIR", "comprobantes", id.ToString(), $"{tipo} {serie["serie"]}-{numero:00000000} para {pedido["numero"]}");
         tx.Commit();
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "EMITIR", "comprobantes", id.ToString(), $"{tipo} {serie["serie"]}-{numero:00000000} para {pedido["numero"]}");
         return (await _db.QueryOneAsync("""
             SELECT co.id, co.tipo, co.serie, co.numero,
                    co.serie || '-' || printf('%08d', co.numero) AS numeroCompleto,
@@ -202,12 +212,15 @@ public sealed class VentasService
 
     public async Task<Dictionary<string, object?>> AnularComprobanteAsync(long id, long usuarioId, string usuario)
     {
-        var comprobante = await _db.QueryOneAsync("SELECT id, estado, serie, numero FROM comprobantes WHERE id = @id", ("@id", id))
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var comprobante = await _db.QueryOneAsync(conexion, tx, "SELECT id, estado, serie, numero FROM comprobantes WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Comprobante no encontrado.");
         if (Convert.ToString(comprobante["estado"]) != "emitido")
             throw ErpException.Conflicto("estado-invalido", "El comprobante ya está anulado.");
-        await _db.ExecAsync("UPDATE comprobantes SET estado = 'anulado' WHERE id = @id", ("@id", id));
-        await _auditoria.RegistrarAsync(usuarioId, usuario, "ANULAR", "comprobantes", id.ToString(), $"{comprobante["serie"]}-{comprobante["numero"]}");
+        await _db.ExecAsync(conexion, tx, "UPDATE comprobantes SET estado = 'anulado' WHERE id = @id", ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "ANULAR", "comprobantes", id.ToString(), $"{comprobante["serie"]}-{comprobante["numero"]}");
+        tx.Commit();
         return (await _db.QueryOneAsync("""
             SELECT co.id, co.tipo, co.serie, co.numero,
                    co.serie || '-' || printf('%08d', co.numero) AS numeroCompleto,

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using NexoErp.Api.Data;
@@ -7,6 +8,8 @@ using NexoErp.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 var configuracion = builder.Configuration;
+// Falla al arrancar si el secreto JWT falta o es el de demo fuera de Development.
+JwtTokens.ObtenerSecreto(configuracion, builder.Environment);
 
 var origenes = configuracion.GetSection("Erp:OrigenesPermitidos").Get<string[]>()
     ?? ["http://localhost:4200", "http://127.0.0.1:4200"];
@@ -25,6 +28,8 @@ builder.Services.AddSingleton(sp =>
 });
 
 builder.Services.AddSingleton<JwtTokens>();
+builder.Services.AddSingleton<LoginRateLimiter>();
+builder.Services.AddSingleton<IdempotencyService>();
 builder.Services.AddSingleton<AuditoriaService>();
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<CatalogosService>();
@@ -38,9 +43,28 @@ builder.Services.AddSingleton<ReportesService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opciones =>
     {
-        opciones.TokenValidationParameters = JwtTokens.ParametrosValidacion(configuracion);
+        opciones.TokenValidationParameters = JwtTokens.ParametrosValidacion(configuracion, builder.Environment);
         opciones.Events = new JwtBearerEvents
         {
+            OnTokenValidated = async contexto =>
+            {
+                var idClaim = contexto.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var tvClaim = contexto.Principal?.FindFirstValue("tv");
+                if (!long.TryParse(idClaim, out var usuarioId) || !int.TryParse(tvClaim, out var versionToken))
+                {
+                    contexto.Fail("token-invalido");
+                    return;
+                }
+                var db = contexto.HttpContext.RequestServices.GetRequiredService<ErpDatabase>();
+                var usuario = await db.QueryOneAsync(
+                    "SELECT activo, token_version AS tokenVersion FROM usuarios WHERE id = @id", ("@id", usuarioId));
+                if (usuario is null
+                    || Convert.ToInt64(usuario["activo"]) != 1
+                    || Convert.ToInt32(usuario["tokenVersion"]) != versionToken)
+                {
+                    contexto.Fail("token-revocado");
+                }
+            },
             OnChallenge = async contexto =>
             {
                 contexto.HandleResponse();
@@ -77,6 +101,16 @@ var app = builder.Build();
 
 app.Use(async (contexto, siguiente) =>
 {
+    contexto.Response.Headers.XContentTypeOptions = "nosniff";
+    contexto.Response.Headers.XFrameOptions = "DENY";
+    contexto.Response.Headers["Referrer-Policy"] = "no-referrer";
+    contexto.Response.Headers.ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'";
+    await siguiente();
+});
+
+app.Use(async (contexto, siguiente) =>
+{
     try
     {
         await siguiente();
@@ -100,6 +134,7 @@ app.Use(async (contexto, siguiente) =>
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<IdempotencyMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapErpEndpoints();

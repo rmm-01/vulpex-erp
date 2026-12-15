@@ -5,21 +5,36 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace NexoErp.Api.Security;
 
-public sealed record UsuarioSesion(long Id, string Usuario, string Nombre, string Rol);
+public sealed record UsuarioSesion(long Id, string Usuario, string Nombre, string Rol, int TokenVersion = 1);
 
 public sealed class JwtTokens
 {
+    private const string SecretoDemo = "nexo-erp-demo-secret-cambiar-en-produccion-2026";
     private readonly string _secret;
     private readonly string _issuer;
     private readonly string _audience;
     private readonly int _horas;
 
-    public JwtTokens(IConfiguration configuracion)
+    public JwtTokens(IConfiguration configuracion, IHostEnvironment entorno)
     {
-        _secret = configuracion["Jwt:Secret"] ?? "nexo-erp-demo-secret-cambiar-en-produccion-2026";
+        _secret = ObtenerSecreto(configuracion, entorno);
         _issuer = configuracion["Jwt:Issuer"] ?? "NexoErp";
         _audience = configuracion["Jwt:Audience"] ?? "NexoErpFrontend";
         _horas = configuracion.GetValue("Jwt:Horas", 8);
+    }
+
+    public static string ObtenerSecreto(IConfiguration configuracion, IHostEnvironment entorno)
+    {
+        var secret = configuracion["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET");
+        if (string.IsNullOrWhiteSpace(secret) || secret.Length < 32)
+        {
+            throw new InvalidOperationException("Jwt:Secret (o variable JWT_SECRET) debe existir y tener al menos 32 caracteres.");
+        }
+        if (!entorno.IsDevelopment() && secret == SecretoDemo)
+        {
+            throw new InvalidOperationException("No se permite el secreto JWT de demostración fuera de Development. Configura JWT_SECRET.");
+        }
+        return secret;
     }
 
     public string Crear(UsuarioSesion usuario)
@@ -30,6 +45,7 @@ public sealed class JwtTokens
             new Claim(ClaimTypes.Name, usuario.Usuario),
             new Claim("nombre", usuario.Nombre),
             new Claim(ClaimTypes.Role, usuario.Rol),
+            new Claim("tv", usuario.TokenVersion.ToString()),
         };
         var clave = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_secret));
         var credenciales = new SigningCredentials(clave, SecurityAlgorithms.HmacSha256);
@@ -42,9 +58,9 @@ public sealed class JwtTokens
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    public static TokenValidationParameters ParametrosValidacion(IConfiguration configuracion)
+    public static TokenValidationParameters ParametrosValidacion(IConfiguration configuracion, IHostEnvironment entorno)
     {
-        var secret = configuracion["Jwt:Secret"] ?? "nexo-erp-demo-secret-cambiar-en-produccion-2026";
+        var secret = ObtenerSecreto(configuracion, entorno);
         return new TokenValidationParameters
         {
             ValidateIssuer = true,

@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth.guard';
+import { roleGuard } from './core/role.guard';
 import { ShellComponent } from './layout/shell.component';
 import { LoginPage } from './pages/login.page';
 import { DashboardPage } from './pages/dashboard.page';
@@ -24,17 +25,17 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       { path: 'dashboard', component: DashboardPage },
-      { path: 'comercial', component: ComercialPage },
-      { path: 'logistica', component: LogisticaPage },
-      { path: 'almacen', component: AlmacenPage },
-      { path: 'facturacion', component: FacturacionPage },
-      { path: 'transporte', component: TransportePage },
-      { path: 'rrhh', component: RrhhPage },
-      { path: 'produccion', component: ProduccionPage },
-      { path: 'laboratorio', component: LaboratorioPage },
+      { path: 'comercial', component: ComercialPage, canActivate: [roleGuard], data: { roles: ['VENTAS', 'GERENCIA', 'ALMACEN'] } },
+      { path: 'logistica', component: LogisticaPage, canActivate: [roleGuard], data: { roles: ['LOGISTICA', 'GERENCIA', 'ALMACEN'] } },
+      { path: 'almacen', component: AlmacenPage, canActivate: [roleGuard], data: { roles: ['ALMACEN', 'LOGISTICA', 'GERENCIA'] } },
+      { path: 'facturacion', component: FacturacionPage, canActivate: [roleGuard], data: { roles: ['VENTAS', 'GERENCIA'] } },
+      { path: 'transporte', component: TransportePage, canActivate: [roleGuard], data: { roles: ['OPERACIONES', 'GERENCIA'] } },
+      { path: 'rrhh', component: RrhhPage, canActivate: [roleGuard], data: { roles: ['RRHH', 'GERENCIA'] } },
+      { path: 'produccion', component: ProduccionPage, canActivate: [roleGuard], data: { roles: ['OPERACIONES', 'GERENCIA'] } },
+      { path: 'laboratorio', component: LaboratorioPage, canActivate: [roleGuard], data: { roles: ['OPERACIONES', 'GERENCIA'] } },
       { path: 'tareas', component: TareasPage },
       { path: 'reportes', component: ReportesPage },
-      { path: 'admin', component: AdminPage },
+      { path: 'admin', component: AdminPage, canActivate: [roleGuard], data: { roles: ['ADMINISTRADOR'] } },
       { path: '**', redirectTo: 'dashboard' },
     ],
   },

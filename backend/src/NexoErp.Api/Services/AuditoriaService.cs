@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.Data.Sqlite;
 using NexoErp.Api.Data;
 
 namespace NexoErp.Api.Services;
@@ -21,6 +22,20 @@ public sealed class AuditoriaService
     public async Task RegistrarAsync(long? usuarioId, string? usuario, string accion, string entidad, string? entidadId, string detalle)
     {
         await _db.ExecAsync(
+            "INSERT INTO auditoria (fecha, usuario_id, usuario, accion, entidad, entidad_id, detalle) VALUES (@f, @u, @us, @a, @e, @ei, @d)",
+            ("@f", DateTime.UtcNow.ToString("s")),
+            ("@u", usuarioId),
+            ("@us", usuario ?? "sistema"),
+            ("@a", accion),
+            ("@e", entidad),
+            ("@ei", entidadId),
+            ("@d", detalle));
+    }
+
+    /// <summary>Escribe la auditoría dentro de la misma transacción del cambio de negocio.</summary>
+    public async Task RegistrarEnTransaccionAsync(SqliteConnection conexion, SqliteTransaction transaccion, long? usuarioId, string? usuario, string accion, string entidad, string? entidadId, string detalle)
+    {
+        await _db.ExecAsync(conexion, transaccion,
             "INSERT INTO auditoria (fecha, usuario_id, usuario, accion, entidad, entidad_id, detalle) VALUES (@f, @u, @us, @a, @e, @ei, @d)",
             ("@f", DateTime.UtcNow.ToString("s")),
             ("@u", usuarioId),

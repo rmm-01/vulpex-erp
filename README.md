@@ -79,7 +79,21 @@ cd ../backend
 dotnet run --project src/NexoErp.Api --urls http://127.0.0.1:5090
 ```
 
-Luego abre `http://127.0.0.1:5090`.
+Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado, la versión de esquema aplicada y cantidad de tablas.
+
+### Endurecimiento del núcleo (Fase 1)
+
+- **Concurrencia de stock**: las transacciones de escritura son `IMMEDIATE` y las salidas usan `UPDATE ... WHERE cantidad >= @cantidad`; las entradas usan `ON CONFLICT ... DO UPDATE SET cantidad = stock.cantidad + excluded.cantidad`. Dos despachos simultáneos no pueden dejar stock negativo.
+- **Secuencias atómicas**: pedidos (`PV-`), órdenes de compra (`OC-`), muestras (`MUE-`) y comprobantes (`F001`/`B001`) usan tablas de secuencia con `UPDATE ... RETURNING`, no `MAX(id)+1`.
+- **Auditoría transaccional**: ventas, compras, inventario y facturación escriben su evento de auditoría dentro de la misma transacción; si la operación falla no queda rastro y si confirma queda todo junto.
+- **Idempotencia**: cualquier `POST`/`PUT`/`PATCH`/`DELETE` autenticado puede enviar el header `Idempotency-Key` (máx. 100 caracteres). La misma clave + usuario + endpoint devuelve la respuesta original; usarla en otro endpoint responde `409 idempotency-conflict`.
+- **JWT endurecido**: el token incluye versión (`tv`) y en cada request se valida contra el usuario activo; desactivar, cambiar rol o cambiar contraseña revoca los tokens vigentes. En producción se rechaza el secreto de demo y se exige `Jwt:Secret`/`JWT_SECRET` de 32+ caracteres.
+- **Rate limiting de login**: 5 intentos fallidos por usuario+IP en 5 minutos bloquean temporalmente con `429 demasiados-intentos`.
+- **Migraciones y compatibilidad**: tabla `migraciones`, migración idempotente de columnas nuevas y backfill de secuencias; funciona sobre bases existentes de la demo.
+- **Paginación**: listados principales aceptan `limite` (1–500) y `desplazamiento`.
+- **Redondeo monetario**: montos, precios, costos y sueldos se redondean a 2 decimales con `MidpointRounding.AwayFromZero` y los agregados SQL usan `ROUND(..., 2)`.
+- **Seguridad HTTP**: cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y `Content-Security-Policy`; contraseñas nuevas de mínimo 8 caracteres.
+- **Frontend**: `roleGuard` en rutas además del filtrado del menú, para que una URL directa a un módulo sin permiso redirija al dashboard.
 
 ### Pruebas
 
@@ -88,7 +102,7 @@ cd backend
 dotnet test NexoErp.slnx
 ```
 
-14 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, compra → recepción, movimientos/transferencias/ajustes de stock, mantenimiento, producción, laboratorio, tareas, RRHH, administración y catálogos.
+22 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, mantenimiento, producción, laboratorio, tareas, RRHH, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -148,10 +162,10 @@ Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `
 
 ## Alcance y notas de seguridad
 
-- **Demo local**: la clave JWT por defecto está en `appsettings.json` y debe reemplazarse por un secreto fuera del repositorio en un entorno real.
+- **Demo local**: el secreto JWT de demostración solo se acepta en entorno `Development`; en producción configura `Jwt:Secret` o `JWT_SECRET` (32+ caracteres).
 - **Facturación interna**: no hay integración con SUNAT, firma digital, PDF ni envío de comprobantes; es un flujo de demostración.
-- **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones.
-- **Fuera de alcance**: contabilidad general, planillas completas, control de acceso granular por vista, adjuntos/documentos, notificaciones push y multiempresa.
+- **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones versionadas.
+- **Pendiente de fases siguientes**: CxC/CxP y pagos, caja/bancos, notas de crédito/débito, requerimientos/cotizaciones con aprobaciones, multi-moneda, lotes/vencimientos/costo promedio, cierre mensual, PDF/Excel, Docker/CI/OpenAPI, y pruebas E2E del frontend.
 - Los datos personales, clientes, proveedores y documentos son ficticios.
 
 ## Licencia

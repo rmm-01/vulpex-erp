@@ -77,11 +77,12 @@ public sealed class OperacionesService
         var abierto = await _db.QueryOneAsync("SELECT id FROM mantenimientos WHERE vehiculo_id = @v AND estado = 'abierto'", ("@v", p.VehiculoId));
         if (abierto is not null) throw ErpException.Conflicto("mantenimiento-abierto", "El vehículo ya tiene un mantenimiento abierto.");
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         var id = await _db.ScalarLongAsync(conexion, tx, """
             INSERT INTO mantenimientos (vehiculo_id, tipo, descripcion, fecha_inicio, costo, estado, usuario_id)
             VALUES (@v, @t, @d, @f, @c, 'abierto', @u) RETURNING id
-            """, ("@v", p.VehiculoId), ("@t", tipo), ("@d", p.Descripcion.Trim()), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("@c", p.Costo ?? 0), ("@u", actorId));
+            """, ("@v", p.VehiculoId), ("@t", tipo), ("@d", p.Descripcion.Trim()), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")),
+            ("@c", Math.Round(p.Costo ?? 0, 2, MidpointRounding.AwayFromZero)), ("@u", actorId));
         await _db.ExecAsync(conexion, tx, "UPDATE vehiculos SET estado = 'en_taller' WHERE id = @v", ("@v", p.VehiculoId));
         tx.Commit();
         await _auditoria.RegistrarAsync(actorId, actor, "CREAR", "mantenimientos", id.ToString(), $"Mantenimiento de {vehiculo["placa"]}");
@@ -97,9 +98,9 @@ public sealed class OperacionesService
         var mantenimiento = await _db.QueryOneAsync("SELECT id, vehiculo_id AS vehiculoId, estado, costo FROM mantenimientos WHERE id = @id", ("@id", id))
             ?? throw ErpException.NoEncontrado("Mantenimiento no encontrado.");
         if (Convert.ToString(mantenimiento["estado"]) != "abierto") throw ErpException.Conflicto("estado-invalido", "El mantenimiento ya está cerrado.");
-        var costoFinal = costo ?? Convert.ToDecimal(mantenimiento["costo"], CultureInfo.InvariantCulture);
+        var costoFinal = Math.Round(costo ?? Convert.ToDecimal(mantenimiento["costo"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         await _db.ExecAsync(conexion, tx, "UPDATE mantenimientos SET estado = 'cerrado', fecha_fin = @f, costo = @c WHERE id = @id",
             ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("@c", costoFinal), ("@id", id));
         await _db.ExecAsync(conexion, tx, "UPDATE vehiculos SET estado = 'operativo', proximo_mantenimiento = @p WHERE id = @v",
@@ -152,9 +153,9 @@ public sealed class OperacionesService
         if (string.IsNullOrWhiteSpace(p.Proyecto) || string.IsNullOrWhiteSpace(p.Tipo))
             throw ErpException.Invalido("datos-invalidos", "Proyecto y tipo son obligatorios.");
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
-        var maxId = await _db.ScalarLongAsync(conexion, tx, "SELECT COALESCE(MAX(id), 0) FROM muestras");
-        var codigo = $"MUE-{maxId + 1:0000}";
+        using var tx = _db.IniciarTransaccion(conexion);
+        var secuencia = await _db.SiguienteSecuenciaAsync(conexion, tx, "muestras");
+        var codigo = $"MUE-{secuencia:0000}";
         var id = await _db.ScalarLongAsync(conexion, tx, """
             INSERT INTO muestras (codigo, proyecto, tipo, fecha, estado, responsable)
             VALUES (@c, @p, @t, @f, 'registrada', @r) RETURNING id
@@ -171,7 +172,7 @@ public sealed class OperacionesService
         var muestra = await _db.QueryOneAsync("SELECT id, codigo, estado FROM muestras WHERE id = @id", ("@id", muestraId))
             ?? throw ErpException.NoEncontrado("Muestra no encontrada.");
         await using var conexion = _db.Abrir();
-        using var tx = conexion.BeginTransaction();
+        using var tx = _db.IniciarTransaccion(conexion);
         await _db.ExecAsync(conexion, tx, "INSERT INTO analisis_laboratorio (muestra_id, elemento, ley, unidad, fecha) VALUES (@m, @e, @l, @u, @f)",
             ("@m", muestraId), ("@e", p.Elemento.Trim()), ("@l", p.Ley!.Value), ("@u", p.Unidad.Trim()), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")));
         if (Convert.ToString(muestra["estado"]) == "registrada")

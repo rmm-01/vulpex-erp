@@ -17,22 +17,22 @@ public sealed class ReportesService
 
         var kpis = (await _db.QueryOneAsync("""
             SELECT
-              COALESCE((SELECT SUM(total) FROM pedidos_venta WHERE estado IN ('confirmado','despachado') AND substr(fecha,1,7) = @mes), 0) AS ventasMes,
+              COALESCE(ROUND((SELECT SUM(total) FROM pedidos_venta WHERE estado IN ('confirmado','despachado') AND substr(fecha,1,7) = @mes), 2), 0) AS ventasMes,
               (SELECT COUNT(*) FROM pedidos_venta WHERE estado IN ('borrador','confirmado')) AS pedidosPendientes,
               (SELECT COUNT(*) FROM ordenes_compra WHERE estado = 'pendiente') AS comprasPendientes,
               (SELECT COUNT(*) FROM stock WHERE cantidad < (SELECT stock_minimo FROM productos p WHERE p.id = stock.producto_id)) AS productosStockBajo,
               (SELECT COUNT(*) FROM vehiculos WHERE estado = 'en_taller') AS equiposTaller,
-              COALESCE((SELECT SUM(toneladas) FROM partes_produccion WHERE substr(fecha,1,7) = @mes), 0) AS produccionMes,
+              COALESCE(ROUND((SELECT SUM(toneladas) FROM partes_produccion WHERE substr(fecha,1,7) = @mes), 2), 0) AS produccionMes,
               COALESCE((SELECT ROUND(100.0 * SUM(CASE WHEN estado = 'presente' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)
                         FROM asistencias WHERE fecha = @hoy), 0) AS asistenciaHoy,
-              COALESCE((SELECT SUM(total) FROM comprobantes WHERE estado = 'emitido' AND substr(fecha,1,7) = @mes), 0) AS facturadoMes
+              COALESCE(ROUND((SELECT SUM(total) FROM comprobantes WHERE estado = 'emitido' AND substr(fecha,1,7) = @mes), 2), 0) AS facturadoMes
             """, ("@mes", mesActual), ("@hoy", hoy)))!;
 
         var seisMeses = Enumerable.Range(0, 6)
             .Select(i => new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-(5 - i)).ToString("yyyy-MM"))
             .ToList();
         var ventasCrudas = await _db.QueryAsync("""
-            SELECT substr(fecha, 1, 7) AS mes, COALESCE(SUM(total), 0) AS total
+            SELECT substr(fecha, 1, 7) AS mes, COALESCE(ROUND(SUM(total), 2), 0) AS total
             FROM pedidos_venta WHERE estado <> 'anulado' AND substr(fecha, 1, 7) >= @desde
             GROUP BY substr(fecha, 1, 7)
             """, ("@desde", seisMeses[0]));
@@ -87,7 +87,7 @@ public sealed class ReportesService
             GROUP BY p.id ORDER BY valorCosto DESC
             """);
         var ventasPorCliente = await _db.QueryAsync("""
-            SELECT c.nombre AS cliente, COUNT(p.id) AS pedidos, COALESCE(SUM(p.total), 0) AS total
+            SELECT c.nombre AS cliente, COUNT(p.id) AS pedidos, COALESCE(ROUND(SUM(p.total), 2), 0) AS total
             FROM clientes c LEFT JOIN pedidos_venta p ON p.cliente_id = c.id AND p.estado <> 'anulado'
             GROUP BY c.id ORDER BY total DESC
             """);
@@ -133,7 +133,7 @@ public sealed class ReportesService
         else if (tipo == "ventas")
         {
             var filas = await _db.QueryAsync("""
-                SELECT c.nombre AS cliente, COUNT(p.id) AS pedidos, COALESCE(SUM(p.total), 0) AS total
+                SELECT c.nombre AS cliente, COUNT(p.id) AS pedidos, COALESCE(ROUND(SUM(p.total), 2), 0) AS total
                 FROM clientes c LEFT JOIN pedidos_venta p ON p.cliente_id = c.id AND p.estado <> 'anulado'
                 GROUP BY c.id ORDER BY total DESC
                 """);

@@ -17,14 +17,14 @@ public sealed class CatalogosService
 
     private static string Like(string? q) => $"%{(q ?? string.Empty).Trim()}%";
 
-    public async Task<List<Dictionary<string, object?>>> ListarClientesAsync(string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarClientesAsync(string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT id, documento, nombre, contacto, telefono, email, direccion, activo
             FROM clientes
             WHERE @q = '%%' OR documento LIKE @q OR nombre LIKE @q
-            ORDER BY nombre
-            """, ("@q", Like(q)));
+            ORDER BY nombre LIMIT @lim OFFSET @off
+            """, ("@q", Like(q)), ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> CrearClienteAsync(ClienteRequest p, long actorId, string actor)
@@ -54,14 +54,14 @@ public sealed class CatalogosService
         return (await _db.QueryOneAsync("SELECT id, documento, nombre, contacto, telefono, email, direccion, activo FROM clientes WHERE id = @id", ("@id", id)))!;
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarProveedoresAsync(string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarProveedoresAsync(string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT id, ruc, nombre, contacto, telefono, email, activo
             FROM proveedores
             WHERE @q = '%%' OR ruc LIKE @q OR nombre LIKE @q
-            ORDER BY nombre
-            """, ("@q", Like(q)));
+            ORDER BY nombre LIMIT @lim OFFSET @off
+            """, ("@q", Like(q)), ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> CrearProveedorAsync(ProveedorRequest p, long actorId, string actor)
@@ -91,7 +91,7 @@ public sealed class CatalogosService
         return (await _db.QueryOneAsync("SELECT id, ruc, nombre, contacto, telefono, email, activo FROM proveedores WHERE id = @id", ("@id", id)))!;
     }
 
-    public async Task<List<Dictionary<string, object?>>> ListarProductosAsync(string? q)
+    public async Task<List<Dictionary<string, object?>>> ListarProductosAsync(string? q, int limite = 200, int desplazamiento = 0)
     {
         return await _db.QueryAsync("""
             SELECT p.id, p.codigo, p.nombre, p.categoria, p.unidad, p.precio, p.costo,
@@ -99,8 +99,8 @@ public sealed class CatalogosService
                    COALESCE((SELECT SUM(s.cantidad) FROM stock s WHERE s.producto_id = p.id), 0) AS stockTotal
             FROM productos p
             WHERE @q = '%%' OR p.codigo LIKE @q OR p.nombre LIKE @q OR p.categoria LIKE @q
-            ORDER BY p.nombre
-            """, ("@q", Like(q)));
+            ORDER BY p.nombre LIMIT @lim OFFSET @off
+            """, ("@q", Like(q)), ("@lim", Math.Clamp(limite, 1, 500)), ("@off", Math.Max(0, desplazamiento)));
     }
 
     public async Task<Dictionary<string, object?>> CrearProductoAsync(ProductoRequest p, long actorId, string actor)
@@ -112,7 +112,9 @@ public sealed class CatalogosService
             INSERT INTO productos (codigo, nombre, categoria, unidad, precio, costo, stock_minimo, activo)
             VALUES (@c, @n, @cat, @u, @p, @co, @m, 1) RETURNING id
             """, ("@c", p.Codigo!.Trim()), ("@n", p.Nombre!.Trim()), ("@cat", p.Categoria!.Trim()), ("@u", p.Unidad!.Trim()),
-            ("@p", p.Precio!.Value), ("@co", p.Costo!.Value), ("@m", p.StockMinimo!.Value));
+            ("@p", Math.Round(p.Precio!.Value, 2, MidpointRounding.AwayFromZero)),
+            ("@co", Math.Round(p.Costo!.Value, 2, MidpointRounding.AwayFromZero)),
+            ("@m", p.StockMinimo!.Value));
         await _auditoria.RegistrarAsync(actorId, actor, "CREAR", "productos", id.ToString(), p.Nombre!.Trim());
         return (await _db.QueryOneAsync("SELECT id, codigo, nombre, categoria, unidad, precio, costo, stock_minimo AS stockMinimo, activo FROM productos WHERE id = @id", ("@id", id)))!;
     }
@@ -128,7 +130,9 @@ public sealed class CatalogosService
                    precio = @p, costo = @co, stock_minimo = @m
             WHERE id = @id
             """, ("@c", p.Codigo!.Trim()), ("@n", p.Nombre!.Trim()), ("@cat", p.Categoria!.Trim()), ("@u", p.Unidad!.Trim()),
-            ("@p", p.Precio!.Value), ("@co", p.Costo!.Value), ("@m", p.StockMinimo!.Value), ("@id", id));
+            ("@p", Math.Round(p.Precio!.Value, 2, MidpointRounding.AwayFromZero)),
+            ("@co", Math.Round(p.Costo!.Value, 2, MidpointRounding.AwayFromZero)),
+            ("@m", p.StockMinimo!.Value), ("@id", id));
         await _auditoria.RegistrarAsync(actorId, actor, "ACTUALIZAR", "productos", id.ToString(), p.Nombre!.Trim());
         return (await _db.QueryOneAsync("SELECT id, codigo, nombre, categoria, unidad, precio, costo, stock_minimo AS stockMinimo, activo FROM productos WHERE id = @id", ("@id", id)))!;
     }
