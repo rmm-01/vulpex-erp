@@ -8,8 +8,6 @@ Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, si
 
 ![Dashboard ejecutivo](docs/captura-dashboard.png)
 
-![Pedido de venta con flujo de aprobación y despacho](docs/captura-comercial.png)
-
 ![Arquitectura](docs/arquitectura.svg)
 
 ## Módulos
