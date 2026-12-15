@@ -86,4 +86,61 @@ public sealed class RrhhService
             WHERE a.empleado_id = @e AND a.fecha = @f
             """, ("@e", p.EmpleadoId), ("@f", fecha)))!;
     }
+
+    public async Task<List<Dictionary<string, object?>>> ListarNovedadesAsync(long? empleadoId)
+    {
+        return await _db.QueryAsync("""
+            SELECT n.id, n.empleado_id AS empleadoId, e.nombre AS empleado, e.area, n.tipo, n.fecha,
+                   n.horas, n.monto, n.detalle, u.usuario
+            FROM novedades_rrhh n JOIN empleados e ON e.id = n.empleado_id LEFT JOIN usuarios u ON u.id = n.usuario_id
+            WHERE (@empleadoId IS NULL OR n.empleado_id = @empleadoId)
+            ORDER BY n.fecha DESC, n.id DESC LIMIT 200
+            """, ("@empleadoId", empleadoId));
+    }
+
+    public async Task<Dictionary<string, object?>> CrearNovedadAsync(NovedadRrhhRequest p, long actorId, string actor)
+    {
+        var tipo = p.Tipo?.Trim().ToLowerInvariant();
+        if (tipo is not ("hora_extra" or "vacacion" or "adelanto" or "contrato" or "examen_medico"))
+            throw ErpException.Invalido("tipo-invalido", "Tipo de novedad inválido.");
+        _ = await _db.QueryOneAsync("SELECT id FROM empleados WHERE id = @id", ("@id", p.EmpleadoId))
+            ?? throw ErpException.NoEncontrado("Empleado no encontrado.");
+        var monto = Math.Round(p.Monto ?? 0, 2, MidpointRounding.AwayFromZero);
+        if (monto < 0) throw ErpException.Invalido("monto-invalido", "El monto no puede ser negativo.");
+        var id = await _db.InsertarYObtenerIdAsync("""
+            INSERT INTO novedades_rrhh (empleado_id, tipo, fecha, horas, monto, detalle, usuario_id)
+            VALUES (@e, @t, @f, @h, @m, @d, @u) RETURNING id
+            """, ("@e", p.EmpleadoId), ("@t", tipo), ("@f", string.IsNullOrWhiteSpace(p.Fecha) ? DateTime.UtcNow.ToString("yyyy-MM-dd") : p.Fecha),
+            ("@h", p.Horas), ("@m", monto), ("@d", p.Detalle), ("@u", actorId));
+        await _auditoria.RegistrarAsync(actorId, actor, "NOVEDAD", "rrhh", id.ToString(), $"{tipo} {monto:0.00}");
+        return (await _db.QueryOneAsync("""
+            SELECT n.id, n.empleado_id AS empleadoId, e.nombre AS empleado, n.tipo, n.fecha, n.horas, n.monto, n.detalle
+            FROM novedades_rrhh n JOIN empleados e ON e.id = n.empleado_id WHERE n.id = @id
+            """, ("@id", id)))!;
+    }
+
+    public async Task<Dictionary<string, object?>> PlanillaAsync(string periodo)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(periodo, @"^\d{4}-\d{2}$"))
+            throw ErpException.Invalido("periodo-invalido", "El periodo debe tener formato YYYY-MM.");
+        var filas = await _db.QueryAsync("""
+            SELECT e.id AS empleadoId, e.nombre AS empleado, e.area, ROUND(e.sueldo, 2) AS sueldo,
+                   COALESCE((SELECT ROUND(SUM(n.monto), 2) FROM novedades_rrhh n WHERE n.empleado_id = e.id AND n.tipo = 'hora_extra' AND substr(n.fecha, 1, 7) = @p), 0) AS extras,
+                   COALESCE((SELECT ROUND(SUM(n.monto), 2) FROM novedades_rrhh n WHERE n.empleado_id = e.id AND n.tipo = 'adelanto' AND substr(n.fecha, 1, 7) = @p), 0) AS adelantos
+            FROM empleados e WHERE e.activo = 1 ORDER BY e.nombre
+            """, ("@p", periodo));
+        foreach (var fila in filas)
+        {
+            var sueldo = Convert.ToDecimal(fila["sueldo"], System.Globalization.CultureInfo.InvariantCulture);
+            var extras = Convert.ToDecimal(fila["extras"], System.Globalization.CultureInfo.InvariantCulture);
+            var adelantos = Convert.ToDecimal(fila["adelantos"], System.Globalization.CultureInfo.InvariantCulture);
+            fila["neto"] = Math.Round(sueldo + extras - adelantos, 2, MidpointRounding.AwayFromZero);
+        }
+        return new Dictionary<string, object?>
+        {
+            ["periodo"] = periodo,
+            ["empleados"] = filas,
+            ["totalNeto"] = filas.Sum(f => Convert.ToDecimal(f["neto"], System.Globalization.CultureInfo.InvariantCulture)),
+        };
+    }
 }

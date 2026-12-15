@@ -37,6 +37,8 @@ builder.Services.AddSingleton<InventarioService>();
 builder.Services.AddSingleton<VentasService>();
 builder.Services.AddSingleton<ComprasService>();
 builder.Services.AddSingleton<OperacionesService>();
+builder.Services.AddSingleton<OperacionesExtraService>();
+builder.Services.AddSingleton<FinanzasService>();
 builder.Services.AddSingleton<RrhhService>();
 builder.Services.AddSingleton<ReportesService>();
 
@@ -81,6 +83,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
+builder.Services.AddOpenApi();
+
 builder.Services.AddAuthorization(opciones =>
 {
     void Politica(string nombre, params string[] roles) =>
@@ -95,6 +99,8 @@ builder.Services.AddAuthorization(opciones =>
     Politica("Recepcion", "ADMINISTRADOR", "LOGISTICA", "ALMACEN");
     Politica("Rrhh", "ADMINISTRADOR", "RRHH");
     Politica("Operaciones", "ADMINISTRADOR", "OPERACIONES");
+    Politica("Finanzas", "ADMINISTRADOR", "VENTAS", "LOGISTICA", "GERENCIA");
+    Politica("Aprobacion", "ADMINISTRADOR", "GERENCIA");
 });
 
 var app = builder.Build();
@@ -137,6 +143,7 @@ app.UseAuthorization();
 app.UseMiddleware<IdempotencyMiddleware>();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.MapOpenApi();
 app.MapErpEndpoints();
 
 var indexHtml = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "index.html");

@@ -81,6 +81,17 @@ dotnet run --project src/NexoErp.Api --urls http://127.0.0.1:5090
 
 Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado, la versión de esquema aplicada y cantidad de tablas.
 
+### Fases 2 a 4 (ampliación funcional y plataforma)
+
+- **Finanzas y cobranzas** (`/api/finanzas/*` y pantalla Finanzas): cuentas por cobrar de comprobantes emitidos, cuentas por pagar de órdenes recibidas, pagos/cobros parciales con validación de saldo, resumen de flujo neto, movimientos de caja y notas de crédito/débito con tope por saldo.
+- **Requerimientos de compra con aprobación**: `REQ-0001` con secuencia atómica, estados pendiente/aprobado/rechazado y **segregación de funciones** (quien solicita no puede aprobar su propio requerimiento; solo Administrador/Gerencia aprueban).
+- **Devoluciones de ventas**: devolución parcial/total de líneas de pedidos despachados, reingreso transaccional al stock, registro de devolución y nota de crédito automática si el pedido tiene comprobante emitido.
+- **Inventario avanzado**: lotes con vencimiento y alertas `porVencer`, y **cierre mensual** con snapshot de ventas, compras, inventario valorizado y producción; impide doble cierre del mismo periodo.
+- **Flota ampliada**: eventos de checklist, combustible (galones/importe) y horómetro; actualiza automáticamente el horómetro del vehículo.
+- **RRHH ampliado**: novedades de horas extras, vacaciones, adelantos, contratos y exámenes médicos; **planilla base mensual** con neto por empleado (`sueldo + extras - adelantos`).
+- **Plataforma**: OpenAPI en `/openapi/v1.json`, `Dockerfile` multi-stage con Angular + API en un solo contenedor, `docker-compose.yml` con volumen persistente y `JWT_SECRET` obligatorio, y workflow de CI (GitHub Actions) para tests .NET y build Angular.
+- **Frontend**: nueva pantalla Finanzas con rutas protegidas por rol, además de las pantallas existentes.
+
 ### Endurecimiento del núcleo (Fase 1)
 
 - **Concurrencia de stock**: las transacciones de escritura son `IMMEDIATE` y las salidas usan `UPDATE ... WHERE cantidad >= @cantidad`; las entradas usan `ON CONFLICT ... DO UPDATE SET cantidad = stock.cantidad + excluded.cantidad`. Dos despachos simultáneos no pueden dejar stock negativo.
@@ -102,7 +113,7 @@ cd backend
 dotnet test NexoErp.slnx
 ```
 
-22 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, mantenimiento, producción, laboratorio, tareas, RRHH, administración, paginación, redondeo monetario y catálogos.
+27 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, producción, laboratorio, tareas, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -165,7 +176,7 @@ Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `
 - **Demo local**: el secreto JWT de demostración solo se acepta en entorno `Development`; en producción configura `Jwt:Secret` o `JWT_SECRET` (32+ caracteres).
 - **Facturación interna**: no hay integración con SUNAT, firma digital, PDF ni envío de comprobantes; es un flujo de demostración.
 - **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones versionadas.
-- **Pendiente de fases siguientes**: CxC/CxP y pagos, caja/bancos, notas de crédito/débito, requerimientos/cotizaciones con aprobaciones, multi-moneda, lotes/vencimientos/costo promedio, cierre mensual, PDF/Excel, Docker/CI/OpenAPI, y pruebas E2E del frontend.
+- **Pendiente de mayor profundidad**: facturación electrónica/SUNAT, PDF/Excel/adjuntos, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, campañas/canje de leyes de laboratorio, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
 - Los datos personales, clientes, proveedores y documentos son ficticios.
 
 ## Licencia

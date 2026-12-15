@@ -15,6 +15,7 @@ import { LaboratorioPage } from './pages/laboratorio.page';
 import { TareasPage } from './pages/tareas.page';
 import { ReportesPage } from './pages/reportes.page';
 import { AdminPage } from './pages/admin.page';
+import { FinanzasPage } from './pages/finanzas.page';
 
 export const routes: Routes = [
   { path: 'login', component: LoginPage },
@@ -29,6 +30,7 @@ export const routes: Routes = [
       { path: 'logistica', component: LogisticaPage, canActivate: [roleGuard], data: { roles: ['LOGISTICA', 'GERENCIA', 'ALMACEN'] } },
       { path: 'almacen', component: AlmacenPage, canActivate: [roleGuard], data: { roles: ['ALMACEN', 'LOGISTICA', 'GERENCIA'] } },
       { path: 'facturacion', component: FacturacionPage, canActivate: [roleGuard], data: { roles: ['VENTAS', 'GERENCIA'] } },
+      { path: 'finanzas', component: FinanzasPage, canActivate: [roleGuard], data: { roles: ['VENTAS', 'LOGISTICA', 'GERENCIA'] } },
       { path: 'transporte', component: TransportePage, canActivate: [roleGuard], data: { roles: ['OPERACIONES', 'GERENCIA'] } },
       { path: 'rrhh', component: RrhhPage, canActivate: [roleGuard], data: { roles: ['RRHH', 'GERENCIA'] } },
       { path: 'produccion', component: ProduccionPage, canActivate: [roleGuard], data: { roles: ['OPERACIONES', 'GERENCIA'] } },

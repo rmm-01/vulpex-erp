@@ -229,4 +229,62 @@ public sealed class VentasService
             FROM comprobantes co JOIN clientes c ON c.id = co.cliente_id WHERE co.id = @id
             """, ("@id", id)))!;
     }
+
+    public async Task<List<Dictionary<string, object?>>> ListarDevolucionesAsync(long? pedidoId) =>
+        await _db.QueryAsync("""
+            SELECT d.id, d.pedido_id AS pedidoId, pv.numero AS pedidoNumero, d.producto_id AS productoId,
+                   p.nombre AS producto, d.cantidad, d.motivo, d.monto, d.fecha, u.usuario
+            FROM devoluciones d
+            JOIN pedidos_venta pv ON pv.id = d.pedido_id
+            JOIN productos p ON p.id = d.producto_id
+            LEFT JOIN usuarios u ON u.id = d.usuario_id
+            WHERE (@pedidoId IS NULL OR d.pedido_id = @pedidoId)
+            ORDER BY d.id DESC LIMIT 200
+            """, ("@pedidoId", pedidoId));
+
+    public async Task<Dictionary<string, object?>> DevolverPedidoAsync(long pedidoId, DevolucionRequest p, long usuarioId, string usuario)
+    {
+        if (p.Cantidad <= 0) throw ErpException.Invalido("cantidad-invalida", "La cantidad a devolver debe ser mayor a cero.");
+        if (string.IsNullOrWhiteSpace(p.Motivo)) throw ErpException.Invalido("motivo-requerido", "El motivo de la devolución es obligatorio.");
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var pedido = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado FROM pedidos_venta WHERE id = @id", ("@id", pedidoId))
+            ?? throw ErpException.NoEncontrado("Pedido no encontrado.");
+        if (Convert.ToString(pedido["estado"]) != "despachado")
+            throw ErpException.Conflicto("estado-invalido", "Solo se puede devolver mercadería de un pedido despachado.");
+        var linea = await _db.QueryOneAsync(conexion, tx, """
+            SELECT l.producto_id AS productoId, l.cantidad, l.precio_unitario AS precio, p.costo, p.nombre
+            FROM pedidos_venta_lineas l JOIN productos p ON p.id = l.producto_id
+            WHERE l.pedido_id = @p AND l.producto_id = @prod LIMIT 1
+            """, ("@p", pedidoId), ("@prod", p.ProductoId))
+            ?? throw ErpException.Invalido("producto-no-en-pedido", "El producto no pertenece al pedido.");
+        var yaDevuelto = await _db.QueryOneAsync(conexion, tx, "SELECT COALESCE(SUM(cantidad), 0) AS total FROM devoluciones WHERE pedido_id = @p AND producto_id = @prod",
+            ("@p", pedidoId), ("@prod", p.ProductoId));
+        var devuelto = Convert.ToDecimal(yaDevuelto?["total"] ?? 0, CultureInfo.InvariantCulture);
+        if (p.Cantidad > Convert.ToDecimal(linea["cantidad"], CultureInfo.InvariantCulture) - devuelto)
+            throw ErpException.Conflicto("cantidad-excedida", "La cantidad devuelta supera la cantidad despachada del producto.");
+        var almacen = await _db.ScalarLongAsync(conexion, tx, "SELECT id FROM almacenes ORDER BY id LIMIT 1");
+        var costo = Convert.ToDecimal(linea["costo"], CultureInfo.InvariantCulture);
+        await StockHelper.EntradaAsync(_db, conexion, tx, p.ProductoId, almacen, p.Cantidad, costo, $"Devolución pedido {pedido["numero"]}", Convert.ToString(pedido["numero"])!, usuarioId);
+        var monto = Math.Round(p.Cantidad * Convert.ToDecimal(linea["precio"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
+        var id = await _db.ScalarLongAsync(conexion, tx, """
+            INSERT INTO devoluciones (pedido_id, producto_id, cantidad, motivo, monto, fecha, usuario_id)
+            VALUES (@p, @prod, @c, @m, @mo, @f, @u) RETURNING id
+            """, ("@p", pedidoId), ("@prod", p.ProductoId), ("@c", p.Cantidad), ("@m", p.Motivo.Trim()), ("@mo", monto), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("@u", usuarioId));
+        var comprobante = await _db.QueryOneAsync(conexion, tx, "SELECT id FROM comprobantes WHERE pedido_id = @p AND estado = 'emitido' ORDER BY id DESC LIMIT 1", ("@p", pedidoId));
+        if (comprobante is not null)
+        {
+            await _db.ExecAsync(conexion, tx, """
+                INSERT INTO notas_comprobante (comprobante_id, tipo, motivo, monto, fecha, usuario_id)
+                VALUES (@c, 'credito', @m, @mo, @f, @u)
+                """, ("@c", comprobante["id"]), ("@m", $"Devolución pedido {pedido["numero"]}: {p.Motivo.Trim()}"), ("@mo", monto), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("@u", usuarioId));
+        }
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "DEVOLUCION", "pedidos_venta", pedidoId.ToString(), $"{p.Cantidad} de {linea["nombre"]}");
+        tx.Commit();
+        return (await _db.QueryOneAsync("""
+            SELECT d.id, d.pedido_id AS pedidoId, pv.numero AS pedidoNumero, d.producto_id AS productoId,
+                   p.nombre AS producto, d.cantidad, d.motivo, d.monto, d.fecha
+            FROM devoluciones d JOIN pedidos_venta pv ON pv.id = d.pedido_id JOIN productos p ON p.id = d.producto_id WHERE d.id = @id
+            """, ("@id", id)))!;
+    }
 }

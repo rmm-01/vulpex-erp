@@ -24,3 +24,11 @@ public sealed record ParteProduccionRequest(string? Fecha, string? Turno, string
 public sealed record MuestraRequest(string? Proyecto, string? Tipo, string? Responsable);
 public sealed record AnalisisRequest(string? Elemento, decimal? Ley, string? Unidad);
 public sealed record TareaRequest(string? Titulo, string? Descripcion, long? ResponsableId, string? Prioridad, string? Estado, string? FechaLimite);
+public sealed record PagoRequest(string? Tipo, long? ComprobanteId, long? OrdenCompraId, decimal? Monto, string? Medio, string? Referencia, string? Nota);
+public sealed record NotaComprobanteRequest(string? Tipo, string? Motivo, decimal? Monto);
+public sealed record RequerimientoRequest(string? Descripcion, string? Area, decimal? MontoEstimado);
+public sealed record DecisionRequerimientoRequest(string? Decision, string? Motivo);
+public sealed record DevolucionRequest(long ProductoId, decimal Cantidad, string? Motivo);
+public sealed record LoteRequest(long ProductoId, long AlmacenId, string? Codigo, decimal? Cantidad, decimal? CostoUnitario, string? FechaVencimiento);
+public sealed record FlotaEventoRequest(long VehiculoId, string? Tipo, string? Detalle, decimal? Galones, decimal? Importe, decimal? Horometro, bool? Conforme);
+public sealed record NovedadRrhhRequest(long EmpleadoId, string? Tipo, string? Fecha, decimal? Horas, decimal? Monto, string? Detalle);

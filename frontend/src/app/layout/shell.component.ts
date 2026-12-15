@@ -75,6 +75,7 @@ export class ShellComponent {
     { ruta: '/logistica', etiqueta: 'Logística y compras', icono: '⇄', roles: ['LOGISTICA', 'GERENCIA', 'ALMACEN'] },
     { ruta: '/almacen', etiqueta: 'Almacén e inventario', icono: '▦', roles: ['ALMACEN', 'LOGISTICA', 'GERENCIA'] },
     { ruta: '/facturacion', etiqueta: 'Facturación', icono: '▣', roles: ['VENTAS', 'GERENCIA'] },
+    { ruta: '/finanzas', etiqueta: 'Finanzas y cobranzas', icono: '$', roles: ['VENTAS', 'LOGISTICA', 'GERENCIA'] },
     { ruta: '/transporte', etiqueta: 'Flota y mantenimiento', icono: '⛭', roles: ['OPERACIONES', 'GERENCIA'] },
     { ruta: '/rrhh', etiqueta: 'RRHH y asistencia', icono: '◉', roles: ['RRHH', 'GERENCIA'] },
     { ruta: '/produccion', etiqueta: 'Producción', icono: '⚒', roles: ['OPERACIONES', 'GERENCIA'] },

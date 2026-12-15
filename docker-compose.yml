@@ -1,0 +1,14 @@
+services:
+  erp:
+    build: .
+    ports:
+      - "5090:5090"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Jwt__Secret: "${JWT_SECRET:?Define JWT_SECRET con al menos 32 caracteres}"
+      Erp__RutaBaseDatos: /data/nexo-erp.db
+    volumes:
+      - nexo-erp-data:/data
+
+volumes:
+  nexo-erp-data:

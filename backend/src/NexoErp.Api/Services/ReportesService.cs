@@ -1,14 +1,21 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using NexoErp.Api.Data;
+using NexoErp.Api.Security;
 
 namespace NexoErp.Api.Services;
 
 public sealed class ReportesService
 {
     private readonly ErpDatabase _db;
+    private readonly AuditoriaService _auditoria;
 
-    public ReportesService(ErpDatabase db) => _db = db;
+    public ReportesService(ErpDatabase db, AuditoriaService auditoria)
+    {
+        _db = db;
+        _auditoria = auditoria;
+    }
 
     public async Task<Dictionary<string, object?>> DashboardAsync()
     {
@@ -158,6 +165,69 @@ public sealed class ReportesService
             throw new ArgumentException("Tipo de reporte desconocido.");
         }
         return sb.ToString();
+    }
+
+    public async Task<List<Dictionary<string, object?>>> ListarCierresAsync()
+    {
+        var filas = await _db.QueryAsync("""
+            SELECT periodo, cerrado_en AS cerradoEn, usuario, resumen_json AS resumenJson
+            FROM cierres_mensuales ORDER BY periodo DESC LIMIT 24
+            """);
+        foreach (var fila in filas)
+        {
+            var json = Convert.ToString(fila["resumenJson"]);
+            fila["resumen"] = json is null ? null : JsonSerializer.Deserialize<JsonElement>(json);
+            fila.Remove("resumenJson");
+        }
+        return filas;
+    }
+
+    public async Task<Dictionary<string, object?>> CerrarMesAsync(string periodo, long usuarioId, string usuario)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(periodo, @"^\d{4}-\d{2}$"))
+            throw ErpException.Invalido("periodo-invalido", "El periodo debe tener formato YYYY-MM.");
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var existente = await _db.QueryOneAsync(conexion, tx, "SELECT periodo FROM cierres_mensuales WHERE periodo = @p", ("@p", periodo));
+        if (existente is not null) throw ErpException.Conflicto("periodo-cerrado", "El periodo ya tiene un cierre registrado.");
+
+        var ventas = await _db.QueryOneAsync(conexion, tx, """
+            SELECT COALESCE(ROUND(SUM(total), 2), 0) AS total, COUNT(*) AS pedidos
+            FROM pedidos_venta WHERE estado <> 'anulado' AND substr(fecha, 1, 7) = @p
+            """, ("@p", periodo));
+        var compras = await _db.QueryOneAsync(conexion, tx, """
+            SELECT COALESCE(ROUND(SUM(total), 2), 0) AS total, COUNT(*) AS ordenes
+            FROM ordenes_compra WHERE estado = 'recibida' AND substr(fecha, 1, 7) = @p
+            """, ("@p", periodo));
+        var inventario = await _db.QueryOneAsync(conexion, tx, """
+            SELECT COALESCE(ROUND(SUM(s.cantidad * p.costo), 2), 0) AS valorCosto,
+                   COALESCE(ROUND(SUM(s.cantidad * p.precio), 2), 0) AS valorVenta
+            FROM stock s JOIN productos p ON p.id = s.producto_id
+            """);
+        var produccion = await _db.QueryOneAsync(conexion, tx, """
+            SELECT COALESCE(ROUND(SUM(toneladas), 2), 0) AS toneladas, COALESCE(ROUND(AVG(ley), 2), 0) AS leyPromedio
+            FROM partes_produccion WHERE substr(fecha, 1, 7) = @p
+            """, ("@p", periodo));
+        var resumen = JsonSerializer.Serialize(new
+        {
+            ventas,
+            compras,
+            inventario,
+            produccion,
+        });
+        await _db.ExecAsync(conexion, tx, """
+            INSERT INTO cierres_mensuales (periodo, cerrado_en, usuario_id, usuario, resumen_json)
+            VALUES (@p, @f, @u, @us, @r)
+            """, ("@p", periodo), ("@f", DateTime.UtcNow.ToString("s")), ("@u", usuarioId), ("@us", usuario), ("@r", resumen));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, usuarioId, usuario, "CIERRE", "cierres_mensuales", periodo, $"Cierre mensual {periodo}");
+        tx.Commit();
+        return new Dictionary<string, object?>
+        {
+            ["periodo"] = periodo,
+            ["cerradoEn"] = DateTime.UtcNow.ToString("s"),
+            ["usuario"] = usuario,
+            ["resumen"] = JsonSerializer.Deserialize<JsonElement>(resumen),
+        };
     }
 
     private static string Csv(object? valor)

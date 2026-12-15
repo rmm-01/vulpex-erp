@@ -125,4 +125,67 @@ public sealed class ComprasService
         tx.Commit();
         return await ObtenerOrdenAsync(id);
     }
+
+    public async Task<List<Dictionary<string, object?>>> ListarRequerimientosAsync(string? estado)
+    {
+        return await _db.QueryAsync("""
+            SELECT r.id, r.numero, r.descripcion, r.area, r.monto_estimado AS montoEstimado, r.estado,
+                   r.solicitante_id AS solicitanteId, s.nombre AS solicitante,
+                   r.aprobador_id AS aprobadorId, a.nombre AS aprobador,
+                   r.motivo_rechazo AS motivoRechazo, r.fecha, r.decidido_en AS decididoEn
+            FROM requerimientos r
+            JOIN usuarios s ON s.id = r.solicitante_id
+            LEFT JOIN usuarios a ON a.id = r.aprobador_id
+            WHERE (@estado IS NULL OR r.estado = @estado)
+            ORDER BY CASE r.estado WHEN 'pendiente' THEN 0 ELSE 1 END, r.id DESC
+            """, ("@estado", string.IsNullOrWhiteSpace(estado) ? null : estado));
+    }
+
+    public async Task<Dictionary<string, object?>> CrearRequerimientoAsync(RequerimientoRequest p, long actorId, string actor)
+    {
+        if (string.IsNullOrWhiteSpace(p.Descripcion) || string.IsNullOrWhiteSpace(p.Area))
+            throw ErpException.Invalido("datos-invalidos", "Descripción y área son obligatorias.");
+        var monto = Math.Round(p.MontoEstimado ?? 0, 2, MidpointRounding.AwayFromZero);
+        if (monto < 0) throw ErpException.Invalido("monto-invalido", "El monto estimado no puede ser negativo.");
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var secuencia = await _db.SiguienteSecuenciaAsync(conexion, tx, "requerimientos");
+        var numero = $"REQ-{secuencia:0000}";
+        var id = await _db.ScalarLongAsync(conexion, tx, """
+            INSERT INTO requerimientos (numero, descripcion, area, monto_estimado, estado, solicitante_id, fecha)
+            VALUES (@n, @d, @a, @m, 'pendiente', @s, @f) RETURNING id
+            """, ("@n", numero), ("@d", p.Descripcion.Trim()), ("@a", p.Area.Trim()), ("@m", monto), ("@s", actorId), ("@f", DateTime.UtcNow.ToString("yyyy-MM-dd")));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, actorId, actor, "CREAR", "requerimientos", id.ToString(), numero);
+        tx.Commit();
+        return (await _db.QueryOneAsync("""
+            SELECT r.id, r.numero, r.descripcion, r.area, r.monto_estimado AS montoEstimado, r.estado,
+                   r.solicitante_id AS solicitanteId, s.nombre AS solicitante, r.fecha
+            FROM requerimientos r JOIN usuarios s ON s.id = r.solicitante_id WHERE r.id = @id
+            """, ("@id", id)))!;
+    }
+
+    public async Task<Dictionary<string, object?>> DecidirRequerimientoAsync(long id, DecisionRequerimientoRequest p, long actorId, string actor)
+    {
+        var decision = p.Decision?.Trim().ToLowerInvariant();
+        if (decision is not ("aprobar" or "rechazar")) throw ErpException.Invalido("decision-invalida", "La decisión debe ser aprobar o rechazar.");
+        await using var conexion = _db.Abrir();
+        using var tx = _db.IniciarTransaccion(conexion);
+        var req = await _db.QueryOneAsync(conexion, tx, "SELECT id, numero, estado, solicitante_id AS solicitanteId FROM requerimientos WHERE id = @id", ("@id", id))
+            ?? throw ErpException.NoEncontrado("Requerimiento no encontrado.");
+        if (Convert.ToString(req["estado"]) != "pendiente") throw ErpException.Conflicto("estado-invalido", "El requerimiento ya fue decidido.");
+        if (Convert.ToInt64(req["solicitanteId"]) == actorId)
+            throw ErpException.Prohibido("segregacion", "Quien solicita un requerimiento no puede aprobarlo ni rechazarlo.");
+        var estado = decision == "aprobar" ? "aprobado" : "rechazado";
+        await _db.ExecAsync(conexion, tx, """
+            UPDATE requerimientos SET estado = @e, aprobador_id = @a, motivo_rechazo = @m, decidido_en = @f WHERE id = @id
+            """, ("@e", estado), ("@a", actorId), ("@m", decision == "rechazar" ? p.Motivo : null), ("@f", DateTime.UtcNow.ToString("s")), ("@id", id));
+        await _auditoria.RegistrarEnTransaccionAsync(conexion, tx, actorId, actor, estado.ToUpperInvariant(), "requerimientos", id.ToString(), Convert.ToString(req["numero"]) ?? string.Empty);
+        tx.Commit();
+        return (await _db.QueryOneAsync("""
+            SELECT r.id, r.numero, r.descripcion, r.area, r.monto_estimado AS montoEstimado, r.estado,
+                   r.solicitante_id AS solicitanteId, s.nombre AS solicitante, r.aprobador_id AS aprobadorId,
+                   a.nombre AS aprobador, r.motivo_rechazo AS motivoRechazo, r.fecha, r.decidido_en AS decididoEn
+            FROM requerimientos r JOIN usuarios s ON s.id = r.solicitante_id LEFT JOIN usuarios a ON a.id = r.aprobador_id WHERE r.id = @id
+            """, ("@id", id)))!;
+    }
 }
