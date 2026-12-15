@@ -6,8 +6,6 @@ Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, si
 
 ![Recorrido por Nexo ERP: Dashboard, Comercial, Finanzas, Manufactura y SUNAT simulada](docs/demo.gif)
 
-![Dashboard ejecutivo](docs/captura-dashboard.png)
-
 ![Arquitectura](docs/arquitectura.svg)
 
 ## Módulos
