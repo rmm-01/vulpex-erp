@@ -4,6 +4,8 @@ ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
+![Recorrido por Nexo ERP: Dashboard, Comercial, Finanzas, Manufactura y SUNAT simulada](docs/demo.gif)
+
 ![Dashboard ejecutivo](docs/captura-dashboard.png)
 
 ![Pedido de venta con flujo de aprobación y despacho](docs/captura-comercial.png)
