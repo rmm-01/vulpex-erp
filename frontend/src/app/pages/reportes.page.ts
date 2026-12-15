@@ -14,9 +14,14 @@ import { PaginaBase } from '../core/pagina-base';
         <p>Valorización de inventario, ventas, asistencia y producción</p>
       </div>
       <div class="acciones">
-        <button class="btn" type="button" (click)="erp.descargarCsv('inventario')">Exportar inventario CSV</button>
-        <button class="btn" type="button" (click)="erp.descargarCsv('ventas')">Exportar ventas CSV</button>
-        <button class="btn" type="button" (click)="erp.descargarCsv('comprobantes')">Exportar comprobantes CSV</button>
+        <select [ngModel]="tipoExportacion()" (ngModelChange)="tipoExportacion.set($event)" aria-label="Tipo de reporte a exportar">
+          <option value="inventario">Inventario</option>
+          <option value="ventas">Ventas</option>
+          <option value="comprobantes">Comprobantes</option>
+        </select>
+        <button class="btn" type="button" (click)="erp.descargarReporte(tipoExportacion(), 'csv')">CSV</button>
+        <button class="btn" type="button" (click)="erp.descargarReporte(tipoExportacion(), 'excel')">Excel</button>
+        <button class="btn" type="button" (click)="erp.descargarReporte(tipoExportacion(), 'pdf')">PDF</button>
         <button class="btn" type="button" (click)="cargar()">Actualizar</button>
       </div>
     </header>
@@ -152,6 +157,7 @@ export class ReportesPage extends PaginaBase implements OnInit {
   readonly aviso = signal<string | null>(null);
   readonly cierres = signal<Fila[]>([]);
   readonly periodo = signal(new Date().toISOString().slice(0, 7));
+  readonly tipoExportacion = signal<'inventario' | 'ventas' | 'comprobantes'>('inventario');
   readonly guardando = signal(false);
   readonly puedeCerrar = computed(() => this.erp.puede('GERENCIA'));
 

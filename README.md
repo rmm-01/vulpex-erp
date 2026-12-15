@@ -1,6 +1,6 @@
 # Nexo ERP · gestión integral
 
-ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal API** y **SQLite**, con autenticación JWT, roles y permisos, operaciones transaccionales de ventas/compras/inventario, facturación interna con SUNAT simulada, manufactura, calidad, flota, RRHH con planilla base, tareas, reportes, exportación CSV, auditoría y dashboard ejecutivo.
+ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal API** y **SQLite**, con autenticación JWT, roles y permisos, operaciones transaccionales de ventas/compras/inventario, facturación interna con SUNAT simulada, manufactura, calidad, flota, RRHH con planilla base, tareas, reportes, exportación CSV/Excel/PDF, auditoría y dashboard ejecutivo.
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
@@ -8,20 +8,30 @@ Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, si
 
 ![Arquitectura](docs/arquitectura.svg)
 
+## Capturas
+
+| Dashboard | Comercial | Logística y requerimientos |
+|---|---|---|
+| ![Dashboard](docs/capturas/captura-dashboard.png) | ![Comercial](docs/capturas/captura-comercial.png) | ![Logística](docs/capturas/captura-logistica.png) |
+| **Almacén y lotes** | **Facturación simulada** | **Finanzas** |
+| ![Almacén](docs/capturas/captura-almacen.png) | ![Facturación](docs/capturas/captura-facturacion.png) | ![Finanzas](docs/capturas/captura-finanzas.png) |
+| **Flota y eventos** | **RRHH, novedades y planilla** | **Reportes y cierres** |
+| ![Flota](docs/capturas/captura-transporte.png) | ![RRHH](docs/capturas/captura-rrhh.png) | ![Reportes](docs/capturas/captura-reportes.png) |
+
 ## Módulos
 
 | Módulo | Qué incluye |
 |---|---|
 | **Dashboard** | KPIs de ventas, facturación, producción, pedidos, compras, stock crítico, flota y asistencia; gráfico de ventas de 6 meses; alertas operativas; stock crítico y últimos movimientos. |
-| **Comercial** | Clientes (CRUD) y pedidos de venta con líneas, subtotal/IGV/total, flujo `borrador → confirmado → despachado` o `anulado`; el despacho descuenta stock y registra kardex en una transacción. |
-| **Logística y compras** | Proveedores (CRUD) y órdenes de compra `pendiente → recibida / anulada`; la recepción incrementa stock y registra el movimiento. |
-| **Almacén e inventario** | Stock por almacén con alerta de mínimo, kardex, movimientos `entrada / salida / ajuste`, transferencias entre almacenes y catálogo de productos. |
-| **Facturación** | Comprobantes internos (factura/boleta), series y correlativos, emisión desde pedidos despachados y anulación. |
-| **Flota y mantenimiento** | Vehículos, horómetros, vencimiento de documentos, órdenes de mantenimiento que cambian el estado del vehículo entre `operativo` y `en_taller`. |
-| **RRHH y asistencia** | Empleados (CRUD) y registro diario de asistencia con upsert por empleado/fecha. |
+| **Comercial** | Clientes (CRUD), pedidos de venta con líneas, subtotal/IGV/total, flujo `borrador → confirmado → despachado` o `anulado`, devoluciones parciales con reingreso de stock y nota de crédito automática; el despacho descuenta stock y registra kardex en una transacción. |
+| **Logística y compras** | Proveedores (CRUD), órdenes de compra `pendiente → recibida / anulada` y requerimientos con aprobación/rechazo por Gerencia y segregación de funciones. |
+| **Almacén e inventario** | Stock por almacén con alerta de mínimo, kardex, movimientos `entrada / salida / ajuste`, transferencias entre almacenes, catálogo de productos y lotes con control de vencimientos. |
+| **Facturación** | Comprobantes internos (factura/boleta) con PDF de demostración, series y correlativos, emisión desde pedidos despachados, anulación y estado SUNAT simulado (aceptado, rechazado, baja). |
+| **Flota y mantenimiento** | Vehículos, horómetros, vencimiento de documentos, órdenes de mantenimiento que cambian el estado del vehículo entre `operativo` y `en_taller`, y eventos de checklist, combustible y horómetro. |
+| **RRHH y asistencia** | Empleados (CRUD), asistencia diaria con upsert por empleado/fecha, novedades (horas extra, vacaciones, adelantos, contratos, exámenes médicos) y planilla base mensual. |
 | **Manufactura y calidad** | Órdenes de producción `planificada → en_proceso → terminada` con cantidades, merma y eficiencia; inspecciones de calidad con resultado aprobado/observado/rechazado. |
 | **Tareas** | Tablero de tareas con prioridad, responsable, fecha límite y cambios rápidos de estado. |
-| **Reportes** | Valorización de inventario, ventas por cliente, asistencia del mes, producción por área y exportación CSV autenticada. |
+| **Reportes** | Valorización de inventario, ventas por cliente, asistencia del mes, producción por área, cierres mensuales y exportación autenticada CSV/Excel/PDF. |
 | **Administración** | Usuarios y roles, parámetros generales y auditoría de operaciones. |
 
 ## Roles y cuentas de demostración
@@ -51,7 +61,7 @@ cd backend
 dotnet run --project src/NexoErp.Api --urls http://127.0.0.1:5090
 ```
 
-La base SQLite se crea y siembra automáticamente en `backend/src/NexoErp.Api/data/nexo-erp.db`. Para reiniciar los datos de demostración, detén la API, borra ese archivo y vuelve a iniciar.
+La base SQLite se crea y siembra automáticamente en `backend/src/NexoErp.Api/data/nexo-erp.db` con 6 meses de operación ficticia: clientes, proveedores, productos, pedidos, comprobantes con pagos y notas, compras, requerimientos, devoluciones, flota, RRHH, lotes, manufactura, calidad, laboratorio y cierres. Para reiniciar los datos de demostración, entra como `admin` y usa **Reiniciar demo** en la barra superior (o `POST /api/demo/reiniciar`); también puedes borrar el archivo SQLite y reiniciar la API.
 
 ### Frontend en desarrollo
 
@@ -110,7 +120,7 @@ cd backend
 dotnet test NexoErp.slnx
 ```
 
-28 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
+29 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -135,14 +145,14 @@ backend/
       ReportesService.cs        Dashboard, reportes y CSV
       AuditoriaService.cs       Registro transversal de operaciones
     Endpoints/ErpEndpoints.cs   Mapa de rutas HTTP y autorización
-  tests/NexoErp.Tests/          xUnit + WebApplicationFactory (14 pruebas)
+  tests/NexoErp.Tests/          xUnit + WebApplicationFactory (29 pruebas)
 frontend/
   src/app/
     core/                       Servicio HTTP, interceptor JWT, guard, modelos, formato
     layout/shell.component.ts   Menú lateral filtrado por rol y topbar
     pages/                      Login, dashboard y 11 módulos operativos
   proxy.conf.json               Proxy /api → backend en desarrollo
-docs/                           Capturas y diagrama de arquitectura
+docs/                           Capturas, GIF y diagrama de arquitectura
 ```
 
 ### Reglas de negocio destacadas
@@ -168,7 +178,7 @@ docs/                           Capturas y diagrama de arquitectura
 | SUNAT simulada | `/api/sunat/estado`, `/api/sunat/comprobantes`, `/api/sunat/comprobantes/{id}/emitir`, `/xml`, `/baja` |
 | Flota/RRHH | `/api/vehiculos`, `/api/mantenimientos`, `/api/flota/eventos`, `/api/rrhh/novedades`, `/api/rrhh/planilla`, `/api/tareas` |
 | RRHH | `/api/empleados`, `/api/asistencias` |
-| Analítica | `GET /api/dashboard`, `GET /api/reportes`, `GET /api/reportes/export?tipo=inventario\|ventas\|comprobantes` |
+| Analítica | `GET /api/dashboard`, `GET /api/reportes`, `GET /api/reportes/export?tipo=inventario\|ventas\|comprobantes&formato=csv\|excel\|pdf`, `GET /api/comprobantes/{id}/pdf`, `POST /api/demo/reiniciar` (solo Admin) |
 
 Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `{ "error": "codigo", "mensaje": "..." }` con códigos HTTP 400/401/403/404/409.
 
@@ -178,7 +188,7 @@ Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `
 - **Facturación interna**: no hay integración con SUNAT, firma digital, PDF ni envío de comprobantes; es un flujo de demostración.
 - **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones versionadas.
 - **SUNAT simulada (no real)**: el módulo arma un XML tipo UBL 2.1, calcula digest SHA-256, firma con XMLDSig-like RSA-SHA256 (clave generada en memoria) y genera un CDR simulado con aceptado/rechazado/baja. No usa certificado digital real, no conecta con SUNAT ni tiene validez tributaria.
-- **Pendiente de mayor profundidad**: PDF/Excel/adjuntos, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
+- **Pendiente de mayor profundidad**: adjuntos y firma digital real, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
 - Los datos personales, clientes, proveedores y documentos son ficticios.
 
 ## Licencia

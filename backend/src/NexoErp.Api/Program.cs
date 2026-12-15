@@ -7,6 +7,7 @@ using NexoErp.Api.Security;
 using NexoErp.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 var configuracion = builder.Configuration;
 // Falla al arrancar si el secreto JWT falta o es el de demo fuera de Development.
 JwtTokens.ObtenerSecreto(configuracion, builder.Environment);

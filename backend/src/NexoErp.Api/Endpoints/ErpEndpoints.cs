@@ -229,10 +229,23 @@ public static class ErpEndpoints
         // Dashboard, reportes y exportación CSV
         app.MapGet("/api/dashboard", async (ReportesService reportes) => Results.Ok(await reportes.DashboardAsync())).RequireAuthorization();
         app.MapGet("/api/reportes", async (ReportesService reportes) => Results.Ok(await reportes.ReportesAsync())).RequireAuthorization();
-        app.MapGet("/api/reportes/export", async (ReportesService reportes, string? tipo) =>
+        app.MapGet("/api/reportes/export", async (ReportesService reportes, string? tipo, string? formato) =>
         {
-            var csv = await reportes.ExportarCsvAsync(tipo ?? "inventario");
-            return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"{tipo ?? "inventario"}.csv");
+            var tipoFinal = tipo ?? "inventario";
+            var formatoFinal = (formato ?? "csv").Trim().ToLowerInvariant();
+            var bytes = await reportes.ExportarReporteAsync(tipoFinal, formatoFinal);
+            var (contentType, extension) = formatoFinal switch
+            {
+                "excel" => ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
+                "pdf" => ("application/pdf", "pdf"),
+                _ => ("text/csv; charset=utf-8", "csv"),
+            };
+            return Results.File(bytes, contentType, $"{tipoFinal}.{extension}");
+        }).RequireAuthorization();
+        app.MapGet("/api/comprobantes/{id:long}/pdf", async (ReportesService reportes, long id) =>
+        {
+            var bytes = await reportes.PdfComprobanteAsync(id);
+            return Results.File(bytes, "application/pdf", $"comprobante-{id}.pdf");
         }).RequireAuthorization();
     }
 }

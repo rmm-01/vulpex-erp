@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using ClosedXML.Excel;
 using NexoErp.Api.Data;
 using NexoErp.Api.Security;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
 
 namespace NexoErp.Api.Services;
 
@@ -169,6 +172,199 @@ public sealed class ReportesService
         }
         return sb.ToString();
     }
+
+    public async Task<byte[]> ExportarReporteAsync(string tipo, string formato)
+    {
+        formato = (formato ?? "csv").Trim().ToLowerInvariant();
+        if (formato == "csv") return Encoding.UTF8.GetBytes(await ExportarCsvAsync(tipo));
+        var tablas = await ObtenerTablasExportacionAsync(tipo);
+        return formato switch
+        {
+            "excel" => GenerarExcel(tablas),
+            "pdf" => GenerarPdf($"Reporte de {tipo}", tablas),
+            _ => throw new ArgumentException("Formato de exportación desconocido."),
+        };
+    }
+
+    public async Task<byte[]> PdfComprobanteAsync(long id)
+    {
+        var comprobante = await _db.QueryOneAsync("""
+            SELECT co.id, co.tipo, co.serie, co.numero, co.fecha, co.pedido_id AS pedidoId, co.subtotal, co.igv, co.total, co.estado,
+                   c.nombre AS cliente, c.documento AS clienteDocumento, c.direccion AS clienteDireccion
+            FROM comprobantes co JOIN clientes c ON c.id = co.cliente_id WHERE co.id = @id
+            """, ("@id", id)) ?? throw ErpException.NoEncontrado("Comprobante no encontrado.");
+        var lineas = await _db.QueryAsync("""
+            SELECT p.codigo, p.nombre AS producto, p.unidad, l.cantidad, l.precio_unitario AS precio, l.subtotal
+            FROM pedidos_venta_lineas l JOIN productos p ON p.id = l.producto_id
+            WHERE l.pedido_id = @pedido ORDER BY l.id
+            """, ("@pedido", comprobante["pedidoId"] ?? 0));
+        var parametros = await _db.QueryAsync("SELECT clave, valor FROM parametros WHERE clave IN ('empresa_nombre','ruc_emisor')");
+        var mapa = parametros.ToDictionary(p => Convert.ToString(p["clave"])!, p => Convert.ToString(p["valor"]) ?? "");
+        var numero = $"{comprobante["serie"]}-{Convert.ToInt64(comprobante["numero"], CultureInfo.InvariantCulture):00000000}";
+        var total = Convert.ToDecimal(comprobante["total"], CultureInfo.InvariantCulture);
+        var subtotal = Convert.ToDecimal(comprobante["subtotal"], CultureInfo.InvariantCulture);
+        var igv = Convert.ToDecimal(comprobante["igv"], CultureInfo.InvariantCulture);
+
+        var documento = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(28);
+                page.DefaultTextStyle(x => x.FontSize(9));
+                page.Header().Column(col =>
+                {
+                    col.Item().Text(mapa.GetValueOrDefault("empresa_nombre", "Nexo Manufactura S.A.C.")).SemiBold().FontSize(13);
+                    col.Item().Text($"RUC {mapa.GetValueOrDefault("ruc_emisor", "20123456789")} · Documento interno de demostración");
+                });
+                page.Content().PaddingVertical(10).Column(col =>
+                {
+                    col.Item().PaddingTop(8).Row(row =>
+                    {
+                        row.RelativeItem().Column(c =>
+                        {
+                            c.Item().Text($"{Convert.ToString(comprobante["tipo"])!.ToUpperInvariant()} {numero}").SemiBold().FontSize(12);
+                            c.Item().Text($"Emitido: {Convert.ToString(comprobante["fecha"])}");
+                            c.Item().Text($"Estado: {Convert.ToString(comprobante["estado"])}");
+                        });
+                        row.RelativeItem().AlignRight().Column(c =>
+                        {
+                            c.Item().Text(Convert.ToString(comprobante["cliente"])).SemiBold();
+                            c.Item().Text($"Doc.: {Convert.ToString(comprobante["clienteDocumento"])}");
+                            if (!string.IsNullOrWhiteSpace(Convert.ToString(comprobante["clienteDireccion"]))) c.Item().Text(Convert.ToString(comprobante["clienteDireccion"]));
+                        });
+                    });
+                    col.Item().PaddingTop(12).Table(table =>
+                    {
+                        table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(4); c.ConstantColumn(35); c.RelativeColumn(2); c.RelativeColumn(2); });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Código", "Producto", "Cant.", "Precio", "Subtotal" })
+                                h.Cell().Element(CellPdf).Text(titulo).SemiBold();
+                        });
+                        foreach (var l in lineas)
+                        {
+                            table.Cell().Element(CellPdf).Text(Convert.ToString(l["codigo"]) ?? "");
+                            table.Cell().Element(CellPdf).Text(Convert.ToString(l["producto"]) ?? "");
+                            table.Cell().Element(CellPdf).Text($"{Convert.ToDecimal(l["cantidad"], CultureInfo.InvariantCulture):0.##} {Convert.ToString(l["unidad"])}");
+                            table.Cell().Element(CellPdf).AlignRight().Text($"US$ {Convert.ToDecimal(l["precio"], CultureInfo.InvariantCulture):0.00}");
+                            table.Cell().Element(CellPdf).AlignRight().Text($"US$ {Convert.ToDecimal(l["subtotal"], CultureInfo.InvariantCulture):0.00}");
+                        }
+                    });
+                    col.Item().PaddingTop(10).AlignRight().Column(c =>
+                    {
+                        c.Item().Text($"Subtotal: US$ {subtotal:0.00}");
+                        c.Item().Text($"IGV (18%): US$ {igv:0.00}");
+                        c.Item().Text($"Total: US$ {total:0.00}").SemiBold().FontSize(12);
+                    });
+                });
+                page.Footer().AlignCenter().Text("Nexo ERP · documento de demostración con datos ficticios, sin validez tributaria.").FontSize(7);
+            });
+        });
+        return documento.GeneratePdf();
+    }
+
+    private async Task<List<(string Titulo, string[] Columnas, List<string[]> Filas)>> ObtenerTablasExportacionAsync(string tipo)
+    {
+        var tablas = new List<(string, string[], List<string[]>)>();
+        string F(object? v) => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty;
+        string M(object? v) => Convert.ToDecimal(v ?? 0, CultureInfo.InvariantCulture).ToString("0.00", CultureInfo.InvariantCulture);
+        if (tipo == "inventario")
+        {
+            var filas = await _db.QueryAsync("""
+                SELECT p.codigo, p.nombre AS producto, p.categoria, COALESCE(SUM(s.cantidad), 0) AS stockTotal,
+                       p.costo, p.precio, ROUND(COALESCE(SUM(s.cantidad), 0) * p.costo, 2) AS valorCosto,
+                       ROUND(COALESCE(SUM(s.cantidad), 0) * p.precio, 2) AS valorVenta
+                FROM productos p LEFT JOIN stock s ON s.producto_id = p.id
+                GROUP BY p.id ORDER BY valorCosto DESC
+                """);
+            tablas.Add(("Inventario", ["Código", "Producto", "Categoría", "Stock", "Costo", "Precio", "Valor costo", "Valor venta"],
+                filas.Select(f => new[] { F(f["codigo"]), F(f["producto"]), F(f["categoria"]), F(f["stockTotal"]), M(f["costo"]), M(f["precio"]), M(f["valorCosto"]), M(f["valorVenta"]) }).ToList()));
+        }
+        else if (tipo == "ventas")
+        {
+            var filas = await _db.QueryAsync("""
+                SELECT c.nombre AS cliente, COUNT(p.id) AS pedidos, COALESCE(ROUND(SUM(p.total), 2), 0) AS total
+                FROM clientes c LEFT JOIN pedidos_venta p ON p.cliente_id = c.id AND p.estado <> 'anulado'
+                GROUP BY c.id ORDER BY total DESC
+                """);
+            tablas.Add(("Ventas por cliente", ["Cliente", "Pedidos", "Total"],
+                filas.Select(f => new[] { F(f["cliente"]), F(f["pedidos"]), M(f["total"]) }).ToList()));
+        }
+        else if (tipo == "comprobantes")
+        {
+            var filas = await _db.QueryAsync("""
+                SELECT co.serie || '-' || printf('%08d', co.numero) AS numero, co.fecha, c.nombre AS cliente,
+                       co.tipo, co.total, co.estado, COALESCE(ds.estado_sunat, 'pendiente') AS estadoSunat
+                FROM comprobantes co JOIN clientes c ON c.id = co.cliente_id
+                LEFT JOIN documentos_sunat ds ON ds.comprobante_id = co.id
+                ORDER BY co.fecha DESC, co.id DESC
+                """);
+            tablas.Add(("Comprobantes", ["Número", "Fecha", "Cliente", "Tipo", "Total", "Estado", "SUNAT simulado"],
+                filas.Select(f => new[] { F(f["numero"]), F(f["fecha"]), F(f["cliente"]), F(f["tipo"]), M(f["total"]), F(f["estado"]), F(f["estadoSunat"]) }).ToList()));
+        }
+        else
+        {
+            throw new ArgumentException("Tipo de reporte desconocido.");
+        }
+        return tablas;
+    }
+
+    private static byte[] GenerarExcel(List<(string Titulo, string[] Columnas, List<string[]> Filas)> tablas)
+    {
+        using var libro = new XLWorkbook();
+        foreach (var tabla in tablas)
+        {
+            var hoja = libro.Worksheets.Add(tabla.Titulo);
+            for (var c = 0; c < tabla.Columnas.Length; c++) hoja.Cell(1, c + 1).Value = tabla.Columnas[c];
+            hoja.Row(1).Style.Font.Bold = true;
+            for (var f = 0; f < tabla.Filas.Count; f++)
+                for (var c = 0; c < tabla.Filas[f].Length; c++) hoja.Cell(f + 2, c + 1).Value = tabla.Filas[f][c];
+            hoja.Columns().AdjustToContents();
+            hoja.SheetView.FreezeRows(1);
+        }
+        using var memoria = new MemoryStream();
+        libro.SaveAs(memoria);
+        return memoria.ToArray();
+    }
+
+    private static byte[] GenerarPdf(string titulo, List<(string Titulo, string[] Columnas, List<string[]> Filas)> tablas)
+    {
+        var documento = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(24);
+                page.DefaultTextStyle(x => x.FontSize(7.5f));
+                page.Header().PaddingBottom(6).Text(titulo).SemiBold().FontSize(14);
+                page.Content().Column(col =>
+                {
+                    foreach (var tabla in tablas)
+                    {
+                        col.Item().PaddingBottom(4).Text(tabla.Titulo).SemiBold().FontSize(10);
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(c => { foreach (var _ in tabla.Columnas) c.RelativeColumn(); });
+                            table.Header(h =>
+                            {
+                                foreach (var columna in tabla.Columnas)
+                                    h.Cell().Element(CellPdf).Text(columna).SemiBold();
+                            });
+                            foreach (var fila in tabla.Filas)
+                                foreach (var valor in fila) table.Cell().Element(CellPdf).Text(valor);
+                        });
+                        col.Item().PaddingBottom(10);
+                    }
+                });
+                page.Footer().AlignCenter().Text("Nexo ERP · datos ficticios de demostración").FontSize(7);
+            });
+        });
+        return documento.GeneratePdf();
+    }
+
+    private static QuestPDF.Infrastructure.IContainer CellPdf(QuestPDF.Infrastructure.IContainer contenedor) =>
+        contenedor.BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).PaddingVertical(2).PaddingHorizontal(3);
 
     public async Task<List<Dictionary<string, object?>>> ListarCierresAsync()
     {

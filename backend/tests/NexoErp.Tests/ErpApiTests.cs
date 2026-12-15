@@ -98,6 +98,28 @@ public sealed class ErpApiTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportesExportanExcelYPdfYComprobantePdf()
+    {
+        var gerencia = await ComoAsync("gerencia", "gerencia123");
+        var excel = await gerencia.GetAsync("/api/reportes/export?tipo=inventario&formato=excel");
+        Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excel.Content.Headers.ContentType?.MediaType);
+        var bytesExcel = await excel.Content.ReadAsByteArrayAsync();
+        Assert.True(bytesExcel.Length > 1000);
+        Assert.Equal("PK", System.Text.Encoding.ASCII.GetString(bytesExcel, 0, 2));
+
+        var pdf = await gerencia.GetAsync("/api/reportes/export?tipo=inventario&formato=pdf");
+        Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        var bytesPdf = await pdf.Content.ReadAsByteArrayAsync();
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(bytesPdf, 0, 4));
+
+        var comprobantePdf = await gerencia.GetAsync("/api/comprobantes/1/pdf");
+        Assert.Equal(HttpStatusCode.OK, comprobantePdf.StatusCode);
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(await comprobantePdf.Content.ReadAsByteArrayAsync(), 0, 4));
+    }
+
+    [Fact]
     public async Task FlujoVentaDespachoFacturacionYAnulacion()
     {
         var ventas = await ComoAsync("ventas", "ventas123");

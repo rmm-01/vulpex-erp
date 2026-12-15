@@ -71,17 +71,31 @@ export class ErpService {
   }
 
   descargarCsv(tipo: string): void {
-    this.http.get('/api/reportes/export', { params: { tipo }, responseType: 'text' }).subscribe({
-      next: (texto) => {
-        const blob = new Blob([texto], { type: 'text/csv;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const enlace = document.createElement('a');
-        enlace.href = url;
-        enlace.download = `${tipo}.csv`;
-        enlace.click();
-        URL.revokeObjectURL(url);
+    this.descargarReporte(tipo, 'csv');
+  }
+
+  descargarReporte(tipo: string, formato: 'csv' | 'excel' | 'pdf'): void {
+    this.http.get('/api/reportes/export', { params: { tipo, formato }, responseType: 'blob' }).subscribe({
+      next: (blob) => {
+        const extension = formato === 'excel' ? 'xlsx' : formato;
+        this.guardarBlob(blob, `${tipo}.${extension}`);
       },
     });
+  }
+
+  descargarPdfComprobante(comprobanteId: number, numero: string): void {
+    this.http.get(`/api/comprobantes/${comprobanteId}/pdf`, { responseType: 'blob' }).subscribe({
+      next: (blob) => this.guardarBlob(blob, `comprobante-${numero}.pdf`),
+    });
+  }
+
+  private guardarBlob(blob: Blob, nombre: string): void {
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = nombre;
+    enlace.click();
+    URL.revokeObjectURL(url);
   }
 
   descargarXml(comprobanteId: number): void {

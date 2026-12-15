@@ -63,6 +63,7 @@ import { PaginaBase } from '../core/pagina-base';
                     @if (puedeFacturar() && c['estado'] === 'emitido' && (c['estadoSunat'] === 'pendiente' || c['estadoSunat'] === 'rechazado')) {
                       <button class="btn btn-sm btn-exito" type="button" (click)="emitirSunat(c['comprobanteId'])">Enviar SUNAT</button>
                     }
+                    <button class="btn btn-sm" type="button" (click)="erp.descargarPdfComprobante(c['comprobanteId'], c['numeroCompleto'])">PDF</button>
                     @if (c['estadoSunat'] !== 'pendiente') {
                       <button class="btn btn-sm" type="button" (click)="erp.descargarXml(c['comprobanteId'])">XML</button>
                     }
