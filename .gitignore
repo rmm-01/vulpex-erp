@@ -1,0 +1,16 @@
+# .NET
+backend/**/bin/
+backend/**/obj/
+backend/**/data/
+backend/src/NexoErp.Api/wwwroot/
+*.db
+
+# Angular
+frontend/node_modules/
+frontend/.angular/
+frontend/dist/
+
+# Varios
+*.log
+.vs/
+.DS_Store

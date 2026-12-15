@@ -1,0 +1,159 @@
+using System.Security.Claims;
+using NexoErp.Api.Models;
+using NexoErp.Api.Security;
+using NexoErp.Api.Services;
+
+namespace NexoErp.Api.Endpoints;
+
+public static class ErpEndpoints
+{
+    private static long ActorId(HttpContext ctx) => ctx.User.UsuarioId();
+    private static string Actor(HttpContext ctx) => ctx.User.NombreUsuario();
+
+    public static void MapErpEndpoints(this WebApplication app)
+    {
+        // Autenticación y administración
+        app.MapPost("/api/auth/login", async (LoginRequest peticion, AuthService auth) =>
+            Results.Ok(await auth.LoginAsync(peticion.Usuario, peticion.Password)));
+
+        app.MapGet("/api/auth/perfil", (HttpContext ctx) => Results.Ok(new
+        {
+            id = ActorId(ctx),
+            usuario = ctx.User.Identity?.Name,
+            nombre = ctx.User.FindFirstValue("nombre"),
+            rol = ctx.User.FindFirstValue(ClaimTypes.Role),
+        })).RequireAuthorization();
+
+        app.MapGet("/api/usuarios", async (AuthService auth) => Results.Ok(await auth.ListarUsuariosAsync())).RequireAuthorization("Admin");
+        app.MapGet("/api/usuarios/resumen", async (AuthService auth) => Results.Ok(await auth.ListarUsuariosAsync())).RequireAuthorization();
+        app.MapPost("/api/usuarios", async (HttpContext ctx, UsuarioRequest peticion, AuthService auth) =>
+            Results.Ok(await auth.CrearUsuarioAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Admin");
+        app.MapPut("/api/usuarios/{id:long}", async (HttpContext ctx, long id, UsuarioRequest peticion, AuthService auth) =>
+            Results.Ok(await auth.ActualizarUsuarioAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Admin");
+        app.MapGet("/api/parametros", async (AuthService auth) => Results.Ok(await auth.ListarParametrosAsync())).RequireAuthorization("Admin");
+        app.MapPut("/api/parametros/{clave}", async (HttpContext ctx, string clave, ParametroRequest peticion, AuthService auth) =>
+            Results.Ok(await auth.ActualizarParametroAsync(clave, peticion.Valor, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Admin");
+        app.MapGet("/api/auditoria", async (AuditoriaService auditoria, string? entidad, int? limite) =>
+            Results.Ok(await auditoria.ListarAsync(entidad, limite ?? 100))).RequireAuthorization("Admin");
+
+        // Catálogos
+        app.MapGet("/api/clientes", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarClientesAsync(q))).RequireAuthorization();
+        app.MapPost("/api/clientes", async (HttpContext ctx, ClienteRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.CrearClienteAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+        app.MapPut("/api/clientes/{id:long}", async (HttpContext ctx, long id, ClienteRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.ActualizarClienteAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+
+        app.MapGet("/api/proveedores", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarProveedoresAsync(q))).RequireAuthorization();
+        app.MapPost("/api/proveedores", async (HttpContext ctx, ProveedorRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.CrearProveedorAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
+        app.MapPut("/api/proveedores/{id:long}", async (HttpContext ctx, long id, ProveedorRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.ActualizarProveedorAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
+
+        app.MapGet("/api/productos", async (CatalogosService catalogos, string? q) => Results.Ok(await catalogos.ListarProductosAsync(q))).RequireAuthorization();
+        app.MapPost("/api/productos", async (HttpContext ctx, ProductoRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.CrearProductoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("CatalogoProductos");
+        app.MapPut("/api/productos/{id:long}", async (HttpContext ctx, long id, ProductoRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.ActualizarProductoAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("CatalogoProductos");
+        app.MapGet("/api/almacenes", async (CatalogosService catalogos) => Results.Ok(await catalogos.ListarAlmacenesAsync())).RequireAuthorization();
+        app.MapPost("/api/almacenes", async (HttpContext ctx, AlmacenRequest peticion, CatalogosService catalogos) =>
+            Results.Ok(await catalogos.CrearAlmacenAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Admin");
+
+        // Inventario y kardex
+        app.MapGet("/api/stock", async (InventarioService inv, long? almacenId, string? q) =>
+            Results.Ok(await inv.ListarStockAsync(almacenId, q))).RequireAuthorization();
+        app.MapGet("/api/stock/movimientos", async (InventarioService inv, long? productoId, long? almacenId, int? limite) =>
+            Results.Ok(await inv.ListarMovimientosAsync(productoId, almacenId, limite ?? 100))).RequireAuthorization();
+        app.MapPost("/api/stock/movimientos", async (HttpContext ctx, MovimientoRequest peticion, InventarioService inv) =>
+            Results.Ok(await inv.RegistrarMovimientoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Almacen");
+        app.MapPost("/api/stock/transferir", async (HttpContext ctx, TransferenciaRequest peticion, InventarioService inv) =>
+            Results.Ok(await inv.TransferirAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Almacen");
+
+        // Comercial: pedidos de venta
+        app.MapGet("/api/pedidos-venta", async (VentasService ventas, string? estado, string? q) =>
+            Results.Ok(await ventas.ListarPedidosAsync(estado, q))).RequireAuthorization();
+        app.MapGet("/api/pedidos-venta/{id:long}", async (long id, VentasService ventas) =>
+            Results.Ok(await ventas.ObtenerPedidoAsync(id))).RequireAuthorization();
+        app.MapPost("/api/pedidos-venta", async (HttpContext ctx, PedidoRequest peticion, VentasService ventas) =>
+            Results.Ok(await ventas.CrearPedidoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+        app.MapPost("/api/pedidos-venta/{id:long}/confirmar", async (HttpContext ctx, long id, VentasService ventas) =>
+            Results.Ok(await ventas.ConfirmarPedidoAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+        app.MapPost("/api/pedidos-venta/{id:long}/despachar", async (HttpContext ctx, long id, DespachoRequest peticion, VentasService ventas) =>
+            Results.Ok(await ventas.DespacharPedidoAsync(id, peticion.AlmacenId, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Despacho");
+        app.MapPost("/api/pedidos-venta/{id:long}/anular", async (HttpContext ctx, long id, VentasService ventas) =>
+            Results.Ok(await ventas.AnularPedidoAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+
+        // Facturación interna
+        app.MapGet("/api/comprobantes", async (VentasService ventas, string? estado, string? tipo, string? q) =>
+            Results.Ok(await ventas.ListarComprobantesAsync(estado, tipo, q))).RequireAuthorization();
+        app.MapGet("/api/series", async (VentasService ventas) => Results.Ok(await ventas.ListarSeriesAsync())).RequireAuthorization();
+        app.MapPost("/api/comprobantes/desde-pedido/{pedidoId:long}", async (HttpContext ctx, long pedidoId, ComprobanteRequest? peticion, VentasService ventas) =>
+            Results.Ok(await ventas.EmitirComprobanteAsync(pedidoId, peticion?.Tipo, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+        app.MapPost("/api/comprobantes/{id:long}/anular", async (HttpContext ctx, long id, VentasService ventas) =>
+            Results.Ok(await ventas.AnularComprobanteAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+
+        // Compras
+        app.MapGet("/api/ordenes-compra", async (ComprasService compras, string? estado, string? q) =>
+            Results.Ok(await compras.ListarOrdenesAsync(estado, q))).RequireAuthorization();
+        app.MapGet("/api/ordenes-compra/{id:long}", async (long id, ComprasService compras) =>
+            Results.Ok(await compras.ObtenerOrdenAsync(id))).RequireAuthorization();
+        app.MapPost("/api/ordenes-compra", async (HttpContext ctx, OrdenCompraRequest peticion, ComprasService compras) =>
+            Results.Ok(await compras.CrearOrdenAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
+        app.MapPost("/api/ordenes-compra/{id:long}/recibir", async (HttpContext ctx, long id, RecepcionRequest peticion, ComprasService compras) =>
+            Results.Ok(await compras.RecibirOrdenAsync(id, peticion.AlmacenId, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Recepcion");
+        app.MapPost("/api/ordenes-compra/{id:long}/anular", async (HttpContext ctx, long id, ComprasService compras) =>
+            Results.Ok(await compras.AnularOrdenAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Logistica");
+
+        // Flota y mantenimiento
+        app.MapGet("/api/vehiculos", async (OperacionesService ops) => Results.Ok(await ops.ListarVehiculosAsync())).RequireAuthorization();
+        app.MapPost("/api/vehiculos", async (HttpContext ctx, VehiculoRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CrearVehiculoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapPut("/api/vehiculos/{id:long}", async (HttpContext ctx, long id, VehiculoRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.ActualizarVehiculoAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapGet("/api/mantenimientos", async (OperacionesService ops, long? vehiculoId) =>
+            Results.Ok(await ops.ListarMantenimientosAsync(vehiculoId))).RequireAuthorization();
+        app.MapPost("/api/mantenimientos", async (HttpContext ctx, MantenimientoRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CrearMantenimientoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapPost("/api/mantenimientos/{id:long}/cerrar", async (HttpContext ctx, long id, CerrarMantenimientoRequest? peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CerrarMantenimientoAsync(id, peticion?.Costo, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+
+        // Producción
+        app.MapGet("/api/partes-produccion", async (OperacionesService ops, string? desde, string? hasta, string? area) =>
+            Results.Ok(await ops.ListarPartesAsync(desde, hasta, area))).RequireAuthorization();
+        app.MapPost("/api/partes-produccion", async (HttpContext ctx, ParteProduccionRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CrearParteAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+
+        // Laboratorio / Geología
+        app.MapGet("/api/muestras", async (OperacionesService ops) => Results.Ok(await ops.ListarMuestrasAsync())).RequireAuthorization();
+        app.MapGet("/api/muestras/{id:long}", async (long id, OperacionesService ops) => Results.Ok(await ops.ObtenerMuestraAsync(id))).RequireAuthorization();
+        app.MapPost("/api/muestras", async (HttpContext ctx, MuestraRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CrearMuestraAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapPost("/api/muestras/{id:long}/analisis", async (HttpContext ctx, long id, AnalisisRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.AgregarAnalisisAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+
+        // RRHH y asistencia
+        app.MapGet("/api/empleados", async (RrhhService rrhh, string? q) => Results.Ok(await rrhh.ListarEmpleadosAsync(q))).RequireAuthorization();
+        app.MapPost("/api/empleados", async (HttpContext ctx, EmpleadoRequest peticion, RrhhService rrhh) =>
+            Results.Ok(await rrhh.CrearEmpleadoAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Rrhh");
+        app.MapPut("/api/empleados/{id:long}", async (HttpContext ctx, long id, EmpleadoRequest peticion, RrhhService rrhh) =>
+            Results.Ok(await rrhh.ActualizarEmpleadoAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Rrhh");
+        app.MapGet("/api/asistencias", async (RrhhService rrhh, string? fecha) => Results.Ok(await rrhh.ListarAsistenciasAsync(fecha))).RequireAuthorization();
+        app.MapPost("/api/asistencias", async (HttpContext ctx, AsistenciaRequest peticion, RrhhService rrhh) =>
+            Results.Ok(await rrhh.RegistrarAsistenciaAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Rrhh");
+
+        // Tareas
+        app.MapGet("/api/tareas", async (OperacionesService ops, string? estado) => Results.Ok(await ops.ListarTareasAsync(estado))).RequireAuthorization();
+        app.MapPost("/api/tareas", async (HttpContext ctx, TareaRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.CrearTareaAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization();
+        app.MapPut("/api/tareas/{id:long}", async (HttpContext ctx, long id, TareaRequest peticion, OperacionesService ops) =>
+            Results.Ok(await ops.ActualizarTareaAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization();
+
+        // Dashboard, reportes y exportación CSV
+        app.MapGet("/api/dashboard", async (ReportesService reportes) => Results.Ok(await reportes.DashboardAsync())).RequireAuthorization();
+        app.MapGet("/api/reportes", async (ReportesService reportes) => Results.Ok(await reportes.ReportesAsync())).RequireAuthorization();
+        app.MapGet("/api/reportes/export", async (ReportesService reportes, string? tipo) =>
+        {
+            var csv = await reportes.ExportarCsvAsync(tipo ?? "inventario");
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"{tipo ?? "inventario"}.csv");
+        }).RequireAuthorization();
+    }
+}

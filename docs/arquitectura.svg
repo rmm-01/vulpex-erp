@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 560" width="1040" height="560" font-family="Segoe UI, system-ui, sans-serif">
+  <defs>
+    <linearGradient id="fondo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#101b33"/>
+    </linearGradient>
+    <marker id="flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7f93c2"/>
+    </marker>
+  </defs>
+  <rect width="1040" height="560" rx="18" fill="url(#fondo)"/>
+  <text x="34" y="46" fill="#eef3ff" font-size="22" font-weight="700">Nexo ERP · arquitectura</text>
+  <text x="34" y="70" fill="#93a4c8" font-size="13">Angular 22 + .NET 10 minimal API + SQLite · JWT por roles · auditoría transversal</text>
+
+  <rect x="34" y="110" width="230" height="380" rx="14" fill="#17203a" stroke="#2dd4bf" stroke-opacity=".55"/>
+  <text x="52" y="140" fill="#eef3ff" font-size="15" font-weight="700">Frontend Angular 22</text>
+  <text x="52" y="164" fill="#aebce0" font-size="12">Shell con menú por rol</text>
+  <text x="52" y="188" fill="#93a4c8" font-size="11.5">Dashboard · Comercial</text>
+  <text x="52" y="206" fill="#93a4c8" font-size="11.5">Logística · Almacén</text>
+  <text x="52" y="224" fill="#93a4c8" font-size="11.5">Facturación · Flota</text>
+  <text x="52" y="242" fill="#93a4c8" font-size="11.5">RRHH · Producción</text>
+  <text x="52" y="260" fill="#93a4c8" font-size="11.5">Laboratorio · Tareas</text>
+  <text x="52" y="278" fill="#93a4c8" font-size="11.5">Reportes · Administración</text>
+  <line x1="52" y1="298" x2="246" y2="298" stroke="#253154"/>
+  <text x="52" y="320" fill="#aebce0" font-size="12">Interceptor JWT</text>
+  <text x="52" y="340" fill="#93a4c8" font-size="11.5">localStorage + Bearer</text>
+  <text x="52" y="358" fill="#93a4c8" font-size="11.5">guard de rutas</text>
+  <text x="52" y="376" fill="#93a4c8" font-size="11.5">descarga CSV autenticada</text>
+
+  <rect x="330" y="110" width="330" height="380" rx="14" fill="#17203a" stroke="#5b8cff" stroke-opacity=".55"/>
+  <text x="348" y="140" fill="#eef3ff" font-size="15" font-weight="700">API .NET 10</text>
+  <text x="348" y="165" fill="#aebce0" font-size="12">Auth JWT + políticas por rol</text>
+  <text x="348" y="190" fill="#93a4c8" font-size="11.5">/api/auth · /api/usuarios</text>
+  <text x="348" y="210" fill="#93a4c8" font-size="11.5">/api/clientes · /api/pedidos-venta</text>
+  <text x="348" y="230" fill="#93a4c8" font-size="11.5">/api/proveedores · /api/ordenes-compra</text>
+  <text x="348" y="250" fill="#93a4c8" font-size="11.5">/api/stock · /api/stock/movimientos</text>
+  <text x="348" y="270" fill="#93a4c8" font-size="11.5">/api/comprobantes · /api/series</text>
+  <text x="348" y="290" fill="#93a4c8" font-size="11.5">/api/vehiculos · /api/mantenimientos</text>
+  <text x="348" y="310" fill="#93a4c8" font-size="11.5">/api/empleados · /api/asistencias</text>
+  <text x="348" y="330" fill="#93a4c8" font-size="11.5">/api/partes-produccion · /api/muestras</text>
+  <text x="348" y="350" fill="#93a4c8" font-size="11.5">/api/tareas · /api/dashboard</text>
+  <text x="348" y="370" fill="#93a4c8" font-size="11.5">/api/reportes · export CSV</text>
+  <text x="348" y="390" fill="#93a4c8" font-size="11.5">/api/auditoria · /api/parametros</text>
+  <line x1="348" y1="408" x2="642" y2="408" stroke="#253154"/>
+  <text x="348" y="430" fill="#aebce0" font-size="12">Servicios de dominio + transacciones</text>
+  <text x="348" y="450" fill="#93a4c8" font-size="11.5">Ventas: borrador → confirmado → despachado</text>
+  <text x="348" y="468" fill="#93a4c8" font-size="11.5">Compras: pendiente → recibida / anulada</text>
+  <text x="348" y="486" fill="#93a4c8" font-size="11.5">Stock y kardex actualizados en la misma transacción</text>
+
+  <rect x="724" y="110" width="282" height="170" rx="14" fill="#17203a" stroke="#8b5cf6" stroke-opacity=".55"/>
+  <text x="742" y="140" fill="#eef3ff" font-size="15" font-weight="700">Seguridad</text>
+  <text x="742" y="164" fill="#aebce0" font-size="12">PBKDF2-SHA256 (100k iteraciones)</text>
+  <text x="742" y="184" fill="#93a4c8" font-size="11.5">JWT HMAC-SHA256 · 8 horas</text>
+  <text x="742" y="204" fill="#93a4c8" font-size="11.5">Políticas: Admin, Comercial, Almacén,</text>
+  <text x="742" y="222" fill="#93a4c8" font-size="11.5">Logística, RRHH, Operaciones</text>
+  <text x="742" y="242" fill="#93a4c8" font-size="11.5">CORS acotado a orígenes locales</text>
+  <text x="742" y="260" fill="#93a4c8" font-size="11.5">Auditoría de operaciones</text>
+
+  <rect x="724" y="310" width="282" height="180" rx="14" fill="#17203a" stroke="#34d399" stroke-opacity=".55"/>
+  <text x="742" y="340" fill="#eef3ff" font-size="15" font-weight="700">Datos y reportes</text>
+  <text x="742" y="364" fill="#aebce0" font-size="12">SQLite con datos ficticios</text>
+  <text x="742" y="384" fill="#93a4c8" font-size="11.5">19 tablas · semilla reproducible</text>
+  <text x="742" y="404" fill="#93a4c8" font-size="11.5">stock, kardex, series, auditoría</text>
+  <text x="742" y="424" fill="#93a4c8" font-size="11.5">Dashboard y reportes gerenciales</text>
+  <text x="742" y="444" fill="#93a4c8" font-size="11.5">Exportación CSV autenticada</text>
+  <text x="742" y="464" fill="#93a4c8" font-size="11.5">Pruebas xUnit + WebApplicationFactory</text>
+
+  <line x1="264" y1="220" x2="330" y2="220" stroke="#7f93c2" stroke-width="1.6" marker-end="url(#flecha)"/>
+  <text x="268" y="210" fill="#7f93c2" font-size="11">HTTP + JWT</text>
+  <line x1="660" y1="220" x2="724" y2="220" stroke="#7f93c2" stroke-width="1.6" marker-end="url(#flecha)"/>
+  <line x1="660" y1="400" x2="724" y2="400" stroke="#34d399" stroke-width="1.6" marker-end="url(#flecha)"/>
+</svg>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/NexoErp.Api/NexoErp.Api.csproj" />
+  <Project Path="tests/NexoErp.Tests/NexoErp.Tests.csproj" />
+</Solution>

@@ -1,0 +1,26 @@
+namespace NexoErp.Api.Models;
+
+public sealed record LoginRequest(string? Usuario, string? Password);
+public sealed record ClienteRequest(string? Documento, string? Nombre, string? Contacto, string? Telefono, string? Email, string? Direccion);
+public sealed record ProveedorRequest(string? Ruc, string? Nombre, string? Contacto, string? Telefono, string? Email);
+public sealed record ProductoRequest(string? Codigo, string? Nombre, string? Categoria, string? Unidad, decimal? Precio, decimal? Costo, decimal? StockMinimo);
+public sealed record AlmacenRequest(string? Nombre, string? Ubicacion);
+public sealed record UsuarioRequest(string? Usuario, string? Nombre, string? Rol, string? Password, bool? Activo);
+public sealed record ParametroRequest(string? Valor);
+public sealed record LineaRequest(long ProductoId, decimal Cantidad, decimal? PrecioUnitario, decimal? CostoUnitario);
+public sealed record PedidoRequest(long ClienteId, string? Observacion, List<LineaRequest>? Lineas);
+public sealed record OrdenCompraRequest(long ProveedorId, string? Observacion, List<LineaRequest>? Lineas);
+public sealed record MovimientoRequest(long ProductoId, long AlmacenId, string? Tipo, decimal Cantidad, string? Motivo, decimal? CostoUnitario, string? Referencia);
+public sealed record TransferenciaRequest(long ProductoId, long AlmacenOrigenId, long AlmacenDestinoId, decimal Cantidad, string? Motivo);
+public sealed record ComprobanteRequest(string? Tipo);
+public sealed record VehiculoRequest(string? Placa, string? Tipo, string? Marca, string? Modelo, int? Anio, string? Responsable, decimal? Horometro, string? ProximoMantenimiento, string? DocumentoVence, string? Estado = null);
+public sealed record MantenimientoRequest(long VehiculoId, string? Tipo, string? Descripcion, decimal? Costo);
+public sealed record CerrarMantenimientoRequest(decimal? Costo);
+public sealed record DespachoRequest(long? AlmacenId);
+public sealed record RecepcionRequest(long? AlmacenId);
+public sealed record EmpleadoRequest(string? Documento, string? Nombre, string? Cargo, string? Area, string? FechaIngreso, decimal? Sueldo, bool? Activo);
+public sealed record AsistenciaRequest(long EmpleadoId, string? Fecha, string? Estado, decimal? Horas, string? Observacion);
+public sealed record ParteProduccionRequest(string? Fecha, string? Turno, string? Area, decimal? Toneladas, decimal? Ley, string? Responsable, string? Observacion);
+public sealed record MuestraRequest(string? Proyecto, string? Tipo, string? Responsable);
+public sealed record AnalisisRequest(string? Elemento, decimal? Ley, string? Unidad);
+public sealed record TareaRequest(string? Titulo, string? Descripcion, long? ResponsableId, string? Prioridad, string? Estado, string? FechaLimite);
