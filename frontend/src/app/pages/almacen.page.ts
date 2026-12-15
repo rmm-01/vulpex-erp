@@ -28,6 +28,7 @@ import { PaginaBase } from '../core/pagina-base';
     <div class="tabs">
       <button class="tab" [class.activo]="tab() === 'stock'" type="button" (click)="tab.set('stock')">Stock</button>
       <button class="tab" [class.activo]="tab() === 'movimientos'" type="button" (click)="tab.set('movimientos'); cargarMovimientos()">Movimientos / Kardex</button>
+      <button class="tab" [class.activo]="tab() === 'lotes'" type="button" (click)="tab.set('lotes'); cargarLotes()">Lotes y vencimientos</button>
       <button class="tab" [class.activo]="tab() === 'productos'" type="button" (click)="tab.set('productos')">Productos</button>
     </div>
 
@@ -64,6 +65,41 @@ import { PaginaBase } from '../core/pagina-base';
                 </tr>
               } @empty {
                 <tr><td colspan="8" class="vacio">Sin existencias para el filtro.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
+
+    @if (tab() === 'lotes') {
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera">
+          <h2>Lotes y vencimientos</h2>
+          <div class="filtros">
+            <label class="inline-check"><input type="checkbox" [ngModel]="soloPorVencer()" (ngModelChange)="soloPorVencer.set($event); cargarLotes()" /> Solo por vencer (30 días)</label>
+            <button class="btn btn-sm" type="button" (click)="cargarLotes()">Actualizar</button>
+          </div>
+        </div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Código</th><th>Producto</th><th>Almacén</th><th class="num">Cantidad</th><th class="num">Costo unit.</th><th class="num">Valor</th><th>Ingreso</th><th>Vencimiento</th><th class="num">Días</th><th>Estado</th></tr></thead>
+            <tbody>
+              @for (l of lotes(); track l['id']) {
+                <tr>
+                  <td class="mono principal">{{ l['codigo'] }}</td>
+                  <td>{{ l['producto'] }}<br><span class="secundario mono">{{ l['productoCodigo'] }}</span></td>
+                  <td>{{ l['almacen'] }}</td>
+                  <td class="num">{{ num(l['cantidad'], 1) }}</td>
+                  <td class="num">{{ money(l['costoUnitario']) }}</td>
+                  <td class="num">{{ money(l['valor']) }}</td>
+                  <td>{{ fecha(l['fechaIngreso']) }}</td>
+                  <td>{{ fecha(l['fechaVencimiento']) }}</td>
+                  <td class="num">{{ l['diasParaVencer'] ?? '-' }}</td>
+                  <td>@if (l['porVencer']) { <span class="badge rojo">Por vencer</span> } @else { <span class="badge verde">Vigente</span> }</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="10" class="vacio">Sin lotes para el filtro seleccionado.</td></tr>
               }
             </tbody>
           </table>
@@ -238,10 +274,12 @@ import { PaginaBase } from '../core/pagina-base';
 })
 export class AlmacenPage extends PaginaBase implements OnInit {
   private readonly erp = inject(ErpService);
-  readonly tab = signal<'stock' | 'movimientos' | 'productos'>('stock');
+  readonly tab = signal<'stock' | 'movimientos' | 'productos' | 'lotes'>('stock');
   readonly stock = signal<Fila[]>([]);
   readonly movimientos = signal<Fila[]>([]);
   readonly productos = signal<Fila[]>([]);
+  readonly lotes = signal<Fila[]>([]);
+  readonly soloPorVencer = signal(false);
   readonly almacenes = signal<Fila[]>([]);
   readonly filtroAlmacen = signal<string | number>('');
   readonly busqueda = signal('');
@@ -284,6 +322,13 @@ export class AlmacenPage extends PaginaBase implements OnInit {
   cargarMovimientos(): void {
     this.erp.get<Fila[]>('/api/stock/movimientos', { limite: 200 }).subscribe({
       next: (filas) => this.movimientos.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarLotes(): void {
+    this.erp.get<Fila[]>('/api/stock/lotes', { porVencer: this.soloPorVencer() ? true : null }).subscribe({
+      next: (filas) => this.lotes.set(filas),
       error: (error) => this.mostrar(this.erp.mensajeError(error), true),
     });
   }

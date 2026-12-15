@@ -22,6 +22,7 @@ import { PaginaBase } from '../core/pagina-base';
     <div class="tabs">
       <button class="tab" [class.activo]="tab() === 'vehiculos'" type="button" (click)="tab.set('vehiculos')">Vehículos</button>
       <button class="tab" [class.activo]="tab() === 'mantenimientos'" type="button" (click)="tab.set('mantenimientos')">Mantenimientos</button>
+      <button class="tab" [class.activo]="tab() === 'eventos'" type="button" (click)="tab.set('eventos'); cargarEventos()">Eventos de flota</button>
     </div>
 
     @if (aviso(); as mensaje) { <div class="aviso" [class.aviso-error]="esError()" [class.aviso-ok]="!esError()">{{ mensaje }}</div> }
@@ -56,7 +57,7 @@ import { PaginaBase } from '../core/pagina-base';
           </table>
         </div>
       </div>
-    } @else {
+    } @else if (tab() === 'mantenimientos') {
       <div class="tabla-card">
         <div class="tabla-card-cabecera"><h2>Órdenes de mantenimiento</h2><button class="btn btn-sm" type="button" (click)="cargarMantenimientos()">Actualizar</button></div>
         <div class="tabla-envoltorio">
@@ -79,6 +80,34 @@ import { PaginaBase } from '../core/pagina-base';
                     }
                   </td>
                 </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
+
+    @if (tab() === 'eventos') {
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera"><h2>Eventos de flota</h2><button class="btn btn-sm" type="button" (click)="cargarEventos()">Actualizar</button></div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Vehículo</th><th>Tipo</th><th>Detalle</th><th class="num">Galones</th><th class="num">Importe</th><th class="num">Horómetro</th><th>Conforme</th><th>Usuario</th></tr></thead>
+            <tbody>
+              @for (e of eventos(); track e['id']) {
+                <tr>
+                  <td>{{ fecha(e['fecha']) }}</td>
+                  <td class="mono principal">{{ e['placa'] }}</td>
+                  <td><span class="badge {{ badge(e['tipo'] === 'checklist' ? 'info' : e['tipo'] === 'combustible' ? 'pendiente' : 'activo') }}">{{ estado(e['tipo']) }}</span></td>
+                  <td>{{ e['detalle'] || '-' }}</td>
+                  <td class="num">{{ e['galones'] ? num(e['galones'], 1) : '-' }}</td>
+                  <td class="num">{{ e['importe'] ? money(e['importe']) : '-' }}</td>
+                  <td class="num">{{ e['horometro'] ? num(e['horometro'], 1) : '-' }}</td>
+                  <td><span class="badge {{ e['conforme'] ? 'verde' : 'rojo' }}">{{ e['conforme'] ? 'Sí' : 'No' }}</span></td>
+                  <td>{{ e['usuario'] || '-' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="vacio">Sin eventos de flota registrados.</td></tr>
               }
             </tbody>
           </table>
@@ -173,9 +202,10 @@ import { PaginaBase } from '../core/pagina-base';
 })
 export class TransportePage extends PaginaBase implements OnInit {
   private readonly erp = inject(ErpService);
-  readonly tab = signal<'vehiculos' | 'mantenimientos'>('vehiculos');
+  readonly tab = signal<'vehiculos' | 'mantenimientos' | 'eventos'>('vehiculos');
   readonly vehiculos = signal<Fila[]>([]);
   readonly mantenimientos = signal<Fila[]>([]);
+  readonly eventos = signal<Fila[]>([]);
   readonly aviso = signal<string | null>(null);
   readonly esError = signal(false);
   readonly guardando = signal(false);
@@ -204,6 +234,13 @@ export class TransportePage extends PaginaBase implements OnInit {
   cargarMantenimientos(): void {
     this.erp.get<Fila[]>('/api/mantenimientos').subscribe({
       next: (filas) => this.mantenimientos.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarEventos(): void {
+    this.erp.get<Fila[]>('/api/flota/eventos').subscribe({
+      next: (filas) => this.eventos.set(filas),
       error: (error) => this.mostrar(this.erp.mensajeError(error), true),
     });
   }

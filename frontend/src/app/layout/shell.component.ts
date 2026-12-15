@@ -53,6 +53,11 @@ interface ItemMenu {
             <span>Entorno demo · datos ficticios</span>
           </div>
           <div class="topbar-usuario">
+            @if (esAdmin()) {
+              <button class="btn btn-secundario btn-sm" type="button" [disabled]="reiniciando()" (click)="reiniciarDemo()">
+                {{ reiniciando() ? 'Reiniciando.' : 'Reiniciar demo' }}
+              </button>
+            }
             <span>{{ usuario()?.usuario }}</span>
             <span class="badge azul">{{ usuario()?.rol }}</span>
           </div>
@@ -68,6 +73,8 @@ export class ShellComponent {
   private readonly erp = inject(ErpService);
   readonly usuario = this.erp.usuario;
   readonly menuAbierto = signal(false);
+  readonly reiniciando = signal(false);
+  readonly esAdmin = computed(() => this.erp.usuario()?.rol === 'ADMINISTRADOR');
 
   private readonly menu: ItemMenu[] = [
     { ruta: '/dashboard', etiqueta: 'Dashboard', icono: '◈', roles: [] },
@@ -92,5 +99,18 @@ export class ShellComponent {
 
   salir(): void {
     this.erp.logout();
+  }
+
+  reiniciarDemo(): void {
+    if (this.reiniciando()) return;
+    if (!window.confirm('¿Restablecer todos los datos de demostración? Se perderán los cambios locales.')) return;
+    this.reiniciando.set(true);
+    this.erp.post('/api/demo/reiniciar').subscribe({
+      next: () => window.location.reload(),
+      error: (error) => {
+        this.reiniciando.set(false);
+        window.alert(this.erp.mensajeError(error, 'No se pudieron restablecer los datos.'));
+      },
+    });
   }
 }

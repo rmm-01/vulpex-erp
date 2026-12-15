@@ -12,6 +12,12 @@ public static class ErpEndpoints
 
     public static void MapErpEndpoints(this WebApplication app)
     {
+        app.MapPost("/api/demo/reiniciar", (NexoErp.Api.Data.ErpDatabase db) =>
+        {
+            db.Reiniciar();
+            return Results.Ok(new { ok = true, mensaje = "Datos de demostración restablecidos." });
+        }).RequireAuthorization("Admin");
+
         app.MapGet("/api/salud", async (NexoErp.Api.Data.ErpDatabase db) =>
         {
             var fila = await db.QueryOneAsync("SELECT COUNT(*) AS tablas FROM sqlite_master WHERE type = 'table'");

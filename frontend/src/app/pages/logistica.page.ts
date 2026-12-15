@@ -27,11 +27,15 @@ interface LineaCompraForm {
         @if (tab() === 'proveedores' && puedeLogistica()) {
           <button class="btn btn-primario" type="button" (click)="abrirProveedor()">+ Nuevo proveedor</button>
         }
+        @if (tab() === 'requerimientos' && puedeLogistica()) {
+          <button class="btn btn-primario" type="button" (click)="abrirRequerimiento()">+ Nuevo requerimiento</button>
+        }
       </div>
     </header>
 
     <div class="tabs">
       <button class="tab" [class.activo]="tab() === 'ordenes'" type="button" (click)="tab.set('ordenes')">Órdenes de compra</button>
+      <button class="tab" [class.activo]="tab() === 'requerimientos'" type="button" (click)="tab.set('requerimientos'); cargarRequerimientos()">Requerimientos</button>
       <button class="tab" [class.activo]="tab() === 'proveedores'" type="button" (click)="tab.set('proveedores')">Proveedores</button>
     </div>
 
@@ -79,6 +83,39 @@ interface LineaCompraForm {
                 </tr>
               } @empty {
                 <tr><td colspan="9" class="vacio">No hay órdenes de compra para el filtro seleccionado.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    } @else if (tab() === 'requerimientos') {
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera"><h2>Requerimientos de compra</h2><button class="btn btn-sm" type="button" (click)="cargarRequerimientos()">Actualizar</button></div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Número</th><th>Descripción</th><th>Área</th><th class="num">Monto est.</th><th>Estado</th><th>Solicitante</th><th>Aprobador</th><th>Fecha</th><th>Acciones</th></tr></thead>
+            <tbody>
+              @for (r of requerimientos(); track r['id']) {
+                <tr>
+                  <td class="mono principal">{{ r['numero'] }}</td>
+                  <td>{{ r['descripcion'] }}@if (r['motivoRechazo']) { <br><span class="secundario">{{ r['motivoRechazo'] }}</span> }</td>
+                  <td>{{ r['area'] }}</td>
+                  <td class="num">{{ money(r['montoEstimado']) }}</td>
+                  <td><span class="badge {{ badge(r['estado']) }}">{{ estado(r['estado']) }}</span></td>
+                  <td>{{ r['solicitante'] }}</td>
+                  <td>{{ r['aprobador'] || '-' }}</td>
+                  <td>{{ fecha(r['fecha']) }}</td>
+                  <td>
+                    <div class="acciones-celda">
+                      @if (r['estado'] === 'pendiente' && puedeAprobar()) {
+                        <button class="btn btn-sm btn-exito" type="button" (click)="decidirRequerimiento(r['id'], 'aprobar')">Aprobar</button>
+                        <button class="btn btn-sm btn-peligro" type="button" (click)="decidirRequerimiento(r['id'], 'rechazar')">Rechazar</button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="vacio">Sin requerimientos registrados.</td></tr>
               }
             </tbody>
           </table>
@@ -181,6 +218,27 @@ interface LineaCompraForm {
       </div>
     }
 
+    @if (requerimientoModal()) {
+      <div class="modal-fondo" (click)="requerimientoModal.set(false)"></div>
+      <div class="modal">
+        <div class="modal-cabecera">
+          <div><h2>Nuevo requerimiento</h2><p>Queda pendiente de aprobación por Gerencia o Administración</p></div>
+          <button class="btn-cerrar" type="button" (click)="requerimientoModal.set(false)">×</button>
+        </div>
+        <div class="modal-cuerpo">
+          <div class="form-grid">
+            <label class="campo ancho-total"><span>Descripción</span><input type="text" [(ngModel)]="requerimientoForm.descripcion" /></label>
+            <label class="campo"><span>Área</span><input type="text" [(ngModel)]="requerimientoForm.area" /></label>
+            <label class="campo"><span>Monto estimado (USD)</span><input type="number" min="0" step="0.01" [(ngModel)]="requerimientoForm.montoEstimado" /></label>
+          </div>
+        </div>
+        <div class="modal-pie">
+          <button class="btn" type="button" (click)="requerimientoModal.set(false)">Cancelar</button>
+          <button class="btn btn-primario" type="button" [disabled]="guardando()" (click)="crearRequerimiento()">Enviar</button>
+        </div>
+      </div>
+    }
+
     @if (detalle(); as o) {
       <div class="modal-fondo" (click)="detalle.set(null)"></div>
       <div class="modal modal-ancho">
@@ -223,9 +281,11 @@ interface LineaCompraForm {
 })
 export class LogisticaPage extends PaginaBase implements OnInit {
   private readonly erp = inject(ErpService);
-  readonly tab = signal<'ordenes' | 'proveedores'>('ordenes');
+  readonly tab = signal<'ordenes' | 'proveedores' | 'requerimientos'>('ordenes');
   readonly ordenes = signal<Fila[]>([]);
   readonly proveedores = signal<Fila[]>([]);
+  readonly requerimientos = signal<Fila[]>([]);
+  readonly requerimientoModal = signal(false);
   readonly productos = signal<Fila[]>([]);
   readonly filtroEstado = signal('');
   readonly aviso = signal<string | null>(null);
@@ -238,9 +298,11 @@ export class LogisticaPage extends PaginaBase implements OnInit {
 
   readonly puedeLogistica = computed(() => this.erp.puede('LOGISTICA'));
   readonly puedeRecepcion = computed(() => this.erp.puede('LOGISTICA', 'ALMACEN'));
+  readonly puedeAprobar = computed(() => this.erp.puede('GERENCIA'));
 
   ordenForm = { proveedorId: 0, observacion: '', lineas: [] as LineaCompraForm[] };
   proveedorForm = { ruc: '', nombre: '', contacto: '', telefono: '', email: '' };
+  requerimientoForm = { descripcion: '', area: '', montoEstimado: 0 };
 
   ngOnInit(): void {
     this.cargarTodo();
@@ -263,6 +325,41 @@ export class LogisticaPage extends PaginaBase implements OnInit {
   cargarOrdenes(): void {
     this.erp.get<Fila[]>('/api/ordenes-compra', { estado: this.filtroEstado() || null }).subscribe({
       next: (filas) => this.ordenes.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarRequerimientos(): void {
+    this.erp.get<Fila[]>('/api/requerimientos').subscribe({
+      next: (filas) => this.requerimientos.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  abrirRequerimiento(): void {
+    this.requerimientoForm = { descripcion: '', area: 'Mantenimiento', montoEstimado: 0 };
+    this.requerimientoModal.set(true);
+  }
+
+  crearRequerimiento(): void {
+    if (this.guardando()) return;
+    this.guardando.set(true);
+    this.erp.post<Fila>('/api/requerimientos', this.requerimientoForm).subscribe({
+      next: (r) => {
+        this.guardando.set(false);
+        this.requerimientoModal.set(false);
+        this.mostrar(`Requerimiento ${r['numero']} registrado; pendiente de aprobación.`);
+        this.cargarRequerimientos();
+      },
+      error: (error) => { this.guardando.set(false); this.mostrar(this.erp.mensajeError(error), true); },
+    });
+  }
+
+  decidirRequerimiento(id: number, decision: 'aprobar' | 'rechazar'): void {
+    const motivo = decision === 'rechazar' ? (window.prompt('Motivo del rechazo:') ?? '') : '';
+    if (decision === 'rechazar' && !motivo.trim()) return;
+    this.erp.post<Fila>(`/api/requerimientos/${id}/decidir`, { decision, motivo }).subscribe({
+      next: (r) => { this.mostrar(`Requerimiento ${r['numero']}: ${this.estado(r['estado'])}.`); this.cargarRequerimientos(); },
       error: (error) => this.mostrar(this.erp.mensajeError(error), true),
     });
   }

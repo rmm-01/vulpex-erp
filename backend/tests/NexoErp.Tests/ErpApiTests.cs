@@ -85,8 +85,8 @@ public sealed class ErpApiTests : IDisposable
         Assert.True(dashboard.GetProperty("alertas").GetArrayLength() > 0);
 
         var reportes = await LeerAsync(await gerencia.GetAsync("/api/reportes"));
-        Assert.Equal(10, reportes.GetProperty("valorizacion").GetArrayLength());
-        Assert.Equal(4, reportes.GetProperty("ventasPorCliente").GetArrayLength());
+        Assert.Equal(30, reportes.GetProperty("valorizacion").GetArrayLength());
+        Assert.Equal(20, reportes.GetProperty("ventasPorCliente").GetArrayLength());
         Assert.True(reportes.GetProperty("asistencia").GetArrayLength() >= 6);
         Assert.True(reportes.GetProperty("produccion").GetArrayLength() >= 4);
 

@@ -33,6 +33,7 @@ interface LineaForm {
     <div class="tabs">
       <button class="tab" [class.activo]="tab() === 'pedidos'" type="button" (click)="tab.set('pedidos')">Pedidos de venta</button>
       <button class="tab" [class.activo]="tab() === 'clientes'" type="button" (click)="tab.set('clientes')">Clientes</button>
+      <button class="tab" [class.activo]="tab() === 'devoluciones'" type="button" (click)="tab.set('devoluciones'); cargarDevoluciones()">Devoluciones</button>
     </div>
 
     @if (aviso(); as mensaje) { <div class="aviso" [class.aviso-error]="esError()" [class.aviso-ok]="!esError()">{{ mensaje }}</div> }
@@ -90,7 +91,7 @@ interface LineaForm {
           </table>
         </div>
       </div>
-    } @else {
+    } @else if (tab() === 'clientes') {
       <div class="tabla-card">
         <div class="tabla-card-cabecera"><h2>Cartera de clientes</h2></div>
         <div class="tabla-envoltorio">
@@ -115,6 +116,59 @@ interface LineaForm {
               }
             </tbody>
           </table>
+        </div>
+      </div>
+    }
+
+    @if (tab() === 'devoluciones') {
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera"><h2>Devoluciones de ventas</h2><button class="btn btn-sm" type="button" (click)="cargarDevoluciones()">Actualizar</button></div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Pedido</th><th>Producto</th><th class="num">Cantidad</th><th>Motivo</th><th class="num">Monto</th><th>Fecha</th><th>Usuario</th></tr></thead>
+            <tbody>
+              @for (d of devoluciones(); track d['id']) {
+                <tr>
+                  <td class="mono principal">{{ d['pedidoNumero'] }}</td>
+                  <td>{{ d['producto'] }}</td>
+                  <td class="num">{{ num(d['cantidad'], 1) }}</td>
+                  <td>{{ d['motivo'] }}</td>
+                  <td class="num">{{ money(d['monto']) }}</td>
+                  <td>{{ fecha(d['fecha']) }}</td>
+                  <td>{{ d['usuario'] || '-' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="vacio">Sin devoluciones registradas.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
+
+    @if (modalDevolucion()) {
+      <div class="modal-fondo" (click)="modalDevolucion.set(false)"></div>
+      <div class="modal">
+        <div class="modal-cabecera">
+          <div><h2>Registrar devolución</h2><p>Pedido {{ devolucionForm.pedidoNumero }} · reingresa stock y genera nota de crédito si hay comprobante</p></div>
+          <button class="btn-cerrar" type="button" (click)="modalDevolucion.set(false)">×</button>
+        </div>
+        <div class="modal-cuerpo">
+          <div class="form-grid">
+            <label class="campo ancho-total"><span>Producto</span>
+              <select [(ngModel)]="devolucionForm.productoId">
+                @for (l of devolucionForm.lineas; track l['productoId']) {
+                  <option [ngValue]="l['productoId']">{{ l['producto'] }} ({{ l['cantidad'] }} {{ l['unidad'] }})</option>
+                }
+              </select>
+            </label>
+            <label class="campo"><span>Cantidad</span><input type="number" min="0.01" step="0.01" [(ngModel)]="devolucionForm.cantidad" /></label>
+            <label class="campo ancho-total"><span>Motivo</span><input type="text" [(ngModel)]="devolucionForm.motivo" /></label>
+          </div>
+        </div>
+        <div class="modal-pie">
+          <button class="btn" type="button" (click)="modalDevolucion.set(false)">Cancelar</button>
+          <button class="btn btn-primario" type="button" [disabled]="guardando()" (click)="guardarDevolucion()">Registrar</button>
         </div>
       </div>
     }
@@ -239,6 +293,9 @@ interface LineaForm {
           }
         </div>
         <div class="modal-pie">
+          @if (p['estado'] === 'despachado' && puedeDespachar()) {
+            <button class="btn" type="button" (click)="abrirDevolucion(p)">Registrar devolución</button>
+          }
           @if (p['estado'] === 'borrador' && puedeComercial()) {
             <button class="btn btn-exito" type="button" (click)="accionPedido(p['id'], 'confirmar')">Confirmar</button>
           }
@@ -260,9 +317,11 @@ interface LineaForm {
 })
 export class ComercialPage extends PaginaBase implements OnInit {
   private readonly erp = inject(ErpService);
-  readonly tab = signal<'pedidos' | 'clientes'>('pedidos');
+  readonly tab = signal<'pedidos' | 'clientes' | 'devoluciones'>('pedidos');
   readonly pedidos = signal<Fila[]>([]);
   readonly clientes = signal<Fila[]>([]);
+  readonly devoluciones = signal<Fila[]>([]);
+  readonly modalDevolucion = signal(false);
   readonly productos = signal<Fila[]>([]);
   readonly filtroEstado = signal('');
   readonly aviso = signal<string | null>(null);
@@ -278,6 +337,7 @@ export class ComercialPage extends PaginaBase implements OnInit {
 
   pedidoForm = { clienteId: 0, observacion: '', lineas: [] as LineaForm[] };
   clienteForm = { documento: '', nombre: '', contacto: '', telefono: '', email: '', direccion: '' };
+  devolucionForm = { pedidoId: 0, pedidoNumero: '', productoId: 0, lineas: [] as Fila[], cantidad: 1, motivo: '' };
 
   ngOnInit(): void {
     this.cargarTodo();
@@ -301,6 +361,46 @@ export class ComercialPage extends PaginaBase implements OnInit {
     this.erp.get<Fila[]>('/api/pedidos-venta', { estado: this.filtroEstado() || null }).subscribe({
       next: (filas) => this.pedidos.set(filas),
       error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarDevoluciones(): void {
+    this.erp.get<Fila[]>('/api/devoluciones').subscribe({
+      next: (filas) => this.devoluciones.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  abrirDevolucion(p: Fila): void {
+    const lineas = (p['lineas'] ?? []) as Fila[];
+    if (!lineas.length) { this.mostrar('El pedido no tiene líneas disponibles.', true); return; }
+    this.devolucionForm = {
+      pedidoId: Number(p['id']), pedidoNumero: String(p['numero'] ?? ''), productoId: Number(lineas[0]['productoId'] ?? lineas[0]['producto']),
+      lineas, cantidad: 1, motivo: '',
+    };
+    const idProducto = Number(lineas[0]['productoId'] ?? 0);
+    if (idProducto) this.devolucionForm.productoId = idProducto;
+    this.modalDevolucion.set(true);
+  }
+
+  guardarDevolucion(): void {
+    if (this.guardando()) return;
+    const linea = this.devolucionForm.lineas.find((l) => String(l['productoId']) === String(this.devolucionForm.productoId)) ?? this.devolucionForm.lineas[0];
+    if (!linea) return;
+    this.guardando.set(true);
+    this.erp.post<Fila>(`/api/pedidos-venta/${this.devolucionForm.pedidoId}/devolver`, {
+      productoId: Number(linea['productoId'] ?? this.devolucionForm.productoId),
+      cantidad: Number(this.devolucionForm.cantidad),
+      motivo: this.devolucionForm.motivo,
+    }).subscribe({
+      next: (d) => {
+        this.guardando.set(false);
+        this.modalDevolucion.set(false);
+        this.mostrar(`Devolución registrada: ${d['cantidad']} de ${d['producto']}.`);
+        this.cargarDevoluciones();
+        this.verPedido(this.devolucionForm.pedidoId);
+      },
+      error: (error) => { this.guardando.set(false); this.mostrar(this.erp.mensajeError(error), true); },
     });
   }
 

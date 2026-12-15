@@ -155,15 +155,15 @@ public sealed class Phase23Tests : IDisposable
         Assert.Equal(HttpStatusCode.OK, lote.StatusCode);
 
         var gerencia = await ComoAsync("gerencia", "gerencia123");
-        var cierre = await gerencia.PostAsync("/api/cierres/2026-11", null);
+        var cierre = await gerencia.PostAsync("/api/cierres/2025-01", null);
         Assert.Equal(HttpStatusCode.OK, cierre.StatusCode);
-        Assert.Equal("2026-11", (await LeerAsync(cierre)).GetProperty("periodo").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await gerencia.PostAsync("/api/cierres/2026-11", null)).StatusCode);
+        Assert.Equal("2025-01", (await LeerAsync(cierre)).GetProperty("periodo").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await gerencia.PostAsync("/api/cierres/2025-01", null)).StatusCode);
         var cierres = await LeerAsync(await gerencia.GetAsync("/api/cierres"));
-        Assert.Equal(1, cierres.GetArrayLength());
+        Assert.Contains(cierres.EnumerateArray(), c => c.GetProperty("periodo").GetString() == "2025-01");
 
         var ventas = await ComoAsync("ventas", "ventas123");
-        Assert.Equal(HttpStatusCode.Forbidden, (await ventas.PostAsync("/api/cierres/2026-10", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ventas.PostAsync("/api/cierres/2025-02", null)).StatusCode);
     }
 
     [Fact]
@@ -227,6 +227,32 @@ public sealed class Phase23Tests : IDisposable
 
         var almacen = await ComoAsync("almacen", "almacen123");
         Assert.Equal(HttpStatusCode.Forbidden, (await almacen.PostAsync("/api/sunat/comprobantes/2/emitir", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task DemoAmpliaTieneDatosEnTodosLosModulosYSePuedeReiniciar()
+    {
+        var admin = await ComoAsync("admin", "admin123");
+        foreach (var ruta in new[]
+        {
+            "/api/clientes", "/api/proveedores", "/api/productos", "/api/pedidos-venta", "/api/comprobantes",
+            "/api/ordenes-compra", "/api/vehiculos", "/api/empleados", "/api/tareas", "/api/finanzas/pagos",
+            "/api/finanzas/cuentas-por-cobrar", "/api/finanzas/cuentas-por-pagar", "/api/requerimientos",
+            "/api/devoluciones", "/api/stock/lotes", "/api/flota/eventos", "/api/rrhh/novedades", "/api/cierres",
+            "/api/sunat/comprobantes", "/api/manufactura/ordenes", "/api/calidad/inspecciones",
+        })
+        {
+            var respuesta = await LeerAsync(await admin.GetAsync(ruta));
+            Assert.True(respuesta.GetArrayLength() > 0, $"Sin datos semilla en {ruta}");
+        }
+
+        var reinicio = await admin.PostAsync("/api/demo/reiniciar", null);
+        Assert.Equal(HttpStatusCode.OK, reinicio.StatusCode);
+        var requerimientos = await LeerAsync(await admin.GetAsync("/api/requerimientos"));
+        Assert.True(requerimientos.GetArrayLength() > 0);
+
+        var ventas = await ComoAsync("ventas", "ventas123");
+        Assert.Equal(HttpStatusCode.Forbidden, (await ventas.PostAsync("/api/demo/reiniciar", null)).StatusCode);
     }
 
     public void Dispose()

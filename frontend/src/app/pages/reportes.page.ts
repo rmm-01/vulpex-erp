@@ -1,11 +1,12 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ErpService } from '../core/erp.service';
 import { Fila, ReportesData } from '../core/models';
 import { PaginaBase } from '../core/pagina-base';
 
 @Component({
   selector: 'app-reportes',
-  imports: [],
+  imports: [FormsModule],
   template: `
     <header class="pagina-cabecera">
       <div>
@@ -21,6 +22,7 @@ import { PaginaBase } from '../core/pagina-base';
     </header>
 
     @if (error(); as mensaje) { <div class="aviso aviso-error">{{ mensaje }}</div> }
+    @if (aviso(); as mensaje) { <div class="aviso aviso-ok">{{ mensaje }}</div> }
 
     @if (!datos()) {
       <p class="cargando">Cargando reportes…</p>
@@ -107,6 +109,39 @@ import { PaginaBase } from '../core/pagina-base';
           </table>
         </div>
       </section>
+
+      <section class="tabla-card">
+        <div class="tabla-card-cabecera">
+          <h2>Cierres mensuales</h2>
+          <div class="filtros">
+            <input type="month" [ngModel]="periodo()" (ngModelChange)="periodo.set($event)" />
+            @if (puedeCerrar()) {
+              <button class="btn btn-sm btn-primario" type="button" [disabled]="guardando()" (click)="cerrarMes()">Cerrar periodo</button>
+            }
+            <button class="btn btn-sm" type="button" (click)="cargarCierres()">Actualizar</button>
+          </div>
+        </div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Periodo</th><th>Cerrado en</th><th>Usuario</th><th class="num">Ventas</th><th class="num">Compras</th><th class="num">Inventario costo</th><th class="num">Producción</th></tr></thead>
+            <tbody>
+              @for (c of cierres(); track c['periodo']) {
+                <tr>
+                  <td class="mono principal">{{ c['periodo'] }}</td>
+                  <td>{{ fechaHora(c['cerradoEn']) }}</td>
+                  <td>{{ c['usuario'] || '-' }}</td>
+                  <td class="num">{{ money(c['resumen']?.ventas?.total) }}</td>
+                  <td class="num">{{ money(c['resumen']?.compras?.total) }}</td>
+                  <td class="num">{{ money(c['resumen']?.inventario?.valorCosto) }}</td>
+                  <td class="num">{{ num(c['resumen']?.produccion?.unidades, 1) }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="vacio">Sin cierres mensuales registrados.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
     }
   `,
 })
@@ -114,6 +149,11 @@ export class ReportesPage extends PaginaBase implements OnInit {
   readonly erp = inject(ErpService);
   readonly datos = signal<ReportesData | null>(null);
   readonly error = signal<string | null>(null);
+  readonly aviso = signal<string | null>(null);
+  readonly cierres = signal<Fila[]>([]);
+  readonly periodo = signal(new Date().toISOString().slice(0, 7));
+  readonly guardando = signal(false);
+  readonly puedeCerrar = computed(() => this.erp.puede('GERENCIA'));
 
   readonly totalCosto = computed(() => (this.datos()?.valorizacion ?? []).reduce((s, f) => s + Number(f['valorCosto'] || 0), 0));
   readonly totalVenta = computed(() => (this.datos()?.valorizacion ?? []).reduce((s, f) => s + Number(f['valorVenta'] || 0), 0));
@@ -122,6 +162,7 @@ export class ReportesPage extends PaginaBase implements OnInit {
 
   ngOnInit(): void {
     this.cargar();
+    this.cargarCierres();
   }
 
   cargar(): void {
@@ -129,6 +170,27 @@ export class ReportesPage extends PaginaBase implements OnInit {
     this.erp.get<ReportesData>('/api/reportes').subscribe({
       next: (datos) => this.datos.set(datos),
       error: (error) => this.error.set(this.erp.mensajeError(error)),
+    });
+  }
+
+  cargarCierres(): void {
+    this.erp.get<Fila[]>('/api/cierres').subscribe({
+      next: (filas) => this.cierres.set(filas),
+      error: (error) => this.error.set(this.erp.mensajeError(error)),
+    });
+  }
+
+  cerrarMes(): void {
+    if (this.guardando()) return;
+    this.aviso.set(null);
+    this.guardando.set(true);
+    this.erp.post<Fila>(`/api/cierres/${this.periodo()}`).subscribe({
+      next: (c) => {
+        this.guardando.set(false);
+        this.aviso.set(`Cierre ${c['periodo']} registrado.`);
+        this.cargarCierres();
+      },
+      error: (error) => { this.guardando.set(false); this.error.set(this.erp.mensajeError(error)); },
     });
   }
 }

@@ -1,9 +1,10 @@
 # .NET
 backend/**/bin/
 backend/**/obj/
-backend/**/data/
 backend/src/NexoErp.Api/wwwroot/
 *.db
+*.db-shm
+*.db-wal
 
 # Angular
 frontend/node_modules/
