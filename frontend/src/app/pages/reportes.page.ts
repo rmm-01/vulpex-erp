@@ -29,7 +29,7 @@ import { PaginaBase } from '../core/pagina-base';
         <div class="kpi destacado"><span>Valor inventario (costo)</span><strong>{{ money(totalCosto()) }}</strong><small>Existencias valorizadas al costo</small></div>
         <div class="kpi"><span>Valor inventario (venta)</span><strong>{{ money(totalVenta()) }}</strong><small>Potencial de venta</small></div>
         <div class="kpi"><span>Ventas acumuladas</span><strong>{{ money(totalVentas()) }}</strong><small>Pedidos no anulados</small></div>
-        <div class="kpi"><span>Toneladas del mes</span><strong>{{ num(totalProduccion()) }} t</strong><small>Partes de producción</small></div>
+        <div class="kpi"><span>Unidades producidas</span><strong>{{ num(totalProduccion()) }} und</strong><small>Órdenes de manufactura del mes</small></div>
       </div>
 
       <div class="tabla-card">
@@ -71,13 +71,13 @@ import { PaginaBase } from '../core/pagina-base';
         </section>
 
         <section class="tabla-card">
-          <div class="tabla-card-cabecera"><h2>Producción por área (mes actual)</h2></div>
+          <div class="tabla-card-cabecera"><h2>Manufactura por producto (mes actual)</h2></div>
           <div class="tabla-envoltorio">
             <table class="tabla">
-              <thead><tr><th>Área</th><th class="num">Partes</th><th class="num">Toneladas</th><th class="num">Ley prom.</th></tr></thead>
+              <thead><tr><th>Producto</th><th class="num">Órdenes</th><th class="num">Unidades</th><th class="num">Merma</th></tr></thead>
               <tbody>
-                @for (f of datos()!.produccion; track f['area']) {
-                  <tr><td class="principal">{{ f['area'] }}</td><td class="num">{{ f['partes'] }}</td><td class="num">{{ num(f['toneladas'], 1) }}</td><td class="num">{{ num(f['leyPromedio'], 2) }}</td></tr>
+                @for (f of datos()!.produccion; track f['producto']) {
+                  <tr><td class="principal">{{ f['producto'] }}</td><td class="num">{{ f['ordenes'] }}</td><td class="num">{{ num(f['unidades'], 1) }}</td><td class="num">{{ num(f['merma'], 1) }}</td></tr>
                 } @empty {
                   <tr><td colspan="4" class="vacio">Sin producción en el mes.</td></tr>
                 }
@@ -118,7 +118,7 @@ export class ReportesPage extends PaginaBase implements OnInit {
   readonly totalCosto = computed(() => (this.datos()?.valorizacion ?? []).reduce((s, f) => s + Number(f['valorCosto'] || 0), 0));
   readonly totalVenta = computed(() => (this.datos()?.valorizacion ?? []).reduce((s, f) => s + Number(f['valorVenta'] || 0), 0));
   readonly totalVentas = computed(() => (this.datos()?.ventasPorCliente ?? []).reduce((s: number, f) => s + Number(f['total'] || 0), 0));
-  readonly totalProduccion = computed(() => (this.datos()?.produccion ?? []).reduce((s, f) => s + Number(f['toneladas'] || 0), 0));
+  readonly totalProduccion = computed(() => (this.datos()?.produccion ?? []).reduce((s, f) => s + Number(f['unidades'] || 0), 0));
 
   ngOnInit(): void {
     this.cargar();

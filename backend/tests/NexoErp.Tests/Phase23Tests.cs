@@ -193,6 +193,42 @@ public sealed class Phase23Tests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await operaciones.GetAsync("/api/rrhh/planilla")).StatusCode);
     }
 
+    [Fact]
+    public async Task SunatSimuladaGeneraXmlFirmadoCdrYAceptaOBaja()
+    {
+        var ventas = await ComoAsync("ventas", "ventas123");
+        var estado = await LeerAsync(await ventas.GetAsync("/api/sunat/estado"));
+        Assert.Equal("beta-simulado", estado.GetProperty("ambiente").GetString());
+        Assert.Contains("RSA-SHA256", estado.GetProperty("algoritmoFirma").GetString());
+
+        var emision = await ventas.PostAsync("/api/sunat/comprobantes/1/emitir", null);
+        Assert.Equal(HttpStatusCode.OK, emision.StatusCode);
+        var doc = await LeerAsync(emision);
+        Assert.Equal("aceptado", doc.GetProperty("estadoSunat").GetString());
+        Assert.Equal("0", doc.GetProperty("codigoRespuesta").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(doc.GetProperty("hashCpe").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(doc.GetProperty("firmaSha256").GetString()));
+
+        var repetida = await ventas.PostAsync("/api/sunat/comprobantes/1/emitir", null);
+        Assert.Equal(HttpStatusCode.Conflict, repetida.StatusCode);
+
+        var xmlResp = await ventas.GetAsync("/api/sunat/comprobantes/1/xml");
+        Assert.Equal(HttpStatusCode.OK, xmlResp.StatusCode);
+        var xml = await xmlResp.Content.ReadAsStringAsync();
+        Assert.Contains("<Invoice", xml);
+        Assert.Contains("<ds:Signature", xml);
+        Assert.Contains("<ds:DigestValue>", xml);
+        Assert.Contains("<ds:SignatureValue>", xml);
+        Assert.Contains("20123456789", xml);
+
+        var baja = await ventas.PostAsync("/api/sunat/comprobantes/1/baja", null);
+        Assert.Equal(HttpStatusCode.OK, baja.StatusCode);
+        Assert.Equal("baja_aceptada", (await LeerAsync(baja)).GetProperty("estadoSunat").GetString());
+
+        var almacen = await ComoAsync("almacen", "almacen123");
+        Assert.Equal(HttpStatusCode.Forbidden, (await almacen.PostAsync("/api/sunat/comprobantes/2/emitir", null)).StatusCode);
+    }
+
     public void Dispose()
     {
         _anonimo.Dispose();

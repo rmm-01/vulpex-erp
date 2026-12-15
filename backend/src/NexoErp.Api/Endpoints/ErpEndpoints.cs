@@ -129,19 +129,32 @@ public static class ErpEndpoints
         app.MapPost("/api/mantenimientos/{id:long}/cerrar", async (HttpContext ctx, long id, CerrarMantenimientoRequest? peticion, OperacionesService ops) =>
             Results.Ok(await ops.CerrarMantenimientoAsync(id, peticion?.Costo, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
 
-        // Producción
-        app.MapGet("/api/partes-produccion", async (OperacionesService ops, string? desde, string? hasta, string? area) =>
-            Results.Ok(await ops.ListarPartesAsync(desde, hasta, area))).RequireAuthorization();
-        app.MapPost("/api/partes-produccion", async (HttpContext ctx, ParteProduccionRequest peticion, OperacionesService ops) =>
-            Results.Ok(await ops.CrearParteAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+                // Manufactura (órdenes de producción) y calidad
+        app.MapGet("/api/manufactura/ordenes", async (ManufacturaService manufactura, string? estado) =>
+            Results.Ok(await manufactura.ListarOrdenesAsync(estado))).RequireAuthorization();
+        app.MapPost("/api/manufactura/ordenes", async (HttpContext ctx, OrdenProduccionRequest peticion, ManufacturaService manufactura) =>
+            Results.Ok(await manufactura.CrearOrdenAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapPost("/api/manufactura/ordenes/{id:long}/iniciar", async (HttpContext ctx, long id, ManufacturaService manufactura) =>
+            Results.Ok(await manufactura.IniciarOrdenAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapPost("/api/manufactura/ordenes/{id:long}/terminar", async (HttpContext ctx, long id, TerminarOrdenRequest peticion, ManufacturaService manufactura) =>
+            Results.Ok(await manufactura.TerminarOrdenAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        app.MapGet("/api/calidad/inspecciones", async (ManufacturaService manufactura) =>
+            Results.Ok(await manufactura.ListarInspeccionesAsync())).RequireAuthorization();
+        app.MapPost("/api/calidad/inspecciones", async (HttpContext ctx, InspeccionCalidadRequest peticion, ManufacturaService manufactura) =>
+            Results.Ok(await manufactura.CrearInspeccionAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
 
-        // Laboratorio / Geología
-        app.MapGet("/api/muestras", async (OperacionesService ops) => Results.Ok(await ops.ListarMuestrasAsync())).RequireAuthorization();
-        app.MapGet("/api/muestras/{id:long}", async (long id, OperacionesService ops) => Results.Ok(await ops.ObtenerMuestraAsync(id))).RequireAuthorization();
-        app.MapPost("/api/muestras", async (HttpContext ctx, MuestraRequest peticion, OperacionesService ops) =>
-            Results.Ok(await ops.CrearMuestraAsync(peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
-        app.MapPost("/api/muestras/{id:long}/analisis", async (HttpContext ctx, long id, AnalisisRequest peticion, OperacionesService ops) =>
-            Results.Ok(await ops.AgregarAnalisisAsync(id, peticion, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Operaciones");
+        // SUNAT simulada: XML UBL, firma XMLDSig-like RSA-SHA256 y CDR simulado
+        app.MapGet("/api/sunat/estado", async (SunatService sunat) => Results.Ok(await sunat.EstadoAsync())).RequireAuthorization();
+        app.MapGet("/api/sunat/comprobantes", async (SunatService sunat) => Results.Ok(await sunat.ListarComprobantesAsync())).RequireAuthorization();
+        app.MapPost("/api/sunat/comprobantes/{id:long}/emitir", async (HttpContext ctx, long id, SunatService sunat) =>
+            Results.Ok(await sunat.EmitirAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
+        app.MapGet("/api/sunat/comprobantes/{id:long}/xml", async (long id, SunatService sunat) =>
+        {
+            var xml = await sunat.ObtenerXmlAsync(id);
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(xml), "application/xml; charset=utf-8", $"comprobante-{id}.xml");
+        }).RequireAuthorization();
+        app.MapPost("/api/sunat/comprobantes/{id:long}/baja", async (HttpContext ctx, long id, SunatService sunat) =>
+            Results.Ok(await sunat.DarBajaAsync(id, ActorId(ctx), Actor(ctx)))).RequireAuthorization("Comercial");
 
         // RRHH y asistencia
         app.MapGet("/api/empleados", async (RrhhService rrhh, string? q) => Results.Ok(await rrhh.ListarEmpleadosAsync(q))).RequireAuthorization();

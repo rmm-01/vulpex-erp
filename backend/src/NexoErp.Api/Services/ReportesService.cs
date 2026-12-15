@@ -29,7 +29,7 @@ public sealed class ReportesService
               (SELECT COUNT(*) FROM ordenes_compra WHERE estado = 'pendiente') AS comprasPendientes,
               (SELECT COUNT(*) FROM stock WHERE cantidad < (SELECT stock_minimo FROM productos p WHERE p.id = stock.producto_id)) AS productosStockBajo,
               (SELECT COUNT(*) FROM vehiculos WHERE estado = 'en_taller') AS equiposTaller,
-              COALESCE(ROUND((SELECT SUM(toneladas) FROM partes_produccion WHERE substr(fecha,1,7) = @mes), 2), 0) AS produccionMes,
+              COALESCE(ROUND((SELECT SUM(cantidad_producida) FROM ordenes_produccion WHERE substr(COALESCE(fecha_fin, fecha_inicio),1,7) = @mes), 2), 0) AS unidadesProducidas,
               COALESCE((SELECT ROUND(100.0 * SUM(CASE WHEN estado = 'presente' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)
                         FROM asistencias WHERE fecha = @hoy), 0) AS asistenciaHoy,
               COALESCE(ROUND((SELECT SUM(total) FROM comprobantes WHERE estado = 'emitido' AND substr(fecha,1,7) = @mes), 2), 0) AS facturadoMes
@@ -107,8 +107,11 @@ public sealed class ReportesService
             WHERE e.activo = 1 GROUP BY e.id ORDER BY e.nombre
             """, ("@mes", mes));
         var produccion = await _db.QueryAsync("""
-            SELECT area, COUNT(*) AS partes, ROUND(SUM(toneladas), 2) AS toneladas, ROUND(AVG(ley), 2) AS leyPromedio
-            FROM partes_produccion WHERE substr(fecha, 1, 7) = @mes GROUP BY area ORDER BY area
+            SELECT p.nombre AS producto, COUNT(o.id) AS ordenes, COALESCE(ROUND(SUM(o.cantidad_producida), 2), 0) AS unidades,
+                   COALESCE(ROUND(SUM(o.merma), 2), 0) AS merma
+            FROM ordenes_produccion o JOIN productos p ON p.id = o.producto_id
+            WHERE substr(COALESCE(o.fecha_fin, o.fecha_inicio), 1, 7) = @mes
+            GROUP BY p.id ORDER BY unidades DESC
             """, ("@mes", mes));
 
         return new Dictionary<string, object?>
@@ -205,8 +208,8 @@ public sealed class ReportesService
             FROM stock s JOIN productos p ON p.id = s.producto_id
             """);
         var produccion = await _db.QueryOneAsync(conexion, tx, """
-            SELECT COALESCE(ROUND(SUM(toneladas), 2), 0) AS toneladas, COALESCE(ROUND(AVG(ley), 2), 0) AS leyPromedio
-            FROM partes_produccion WHERE substr(fecha, 1, 7) = @p
+            SELECT COALESCE(ROUND(SUM(cantidad_producida), 2), 0) AS unidades, COALESCE(ROUND(SUM(merma), 2), 0) AS merma
+            FROM ordenes_produccion WHERE substr(COALESCE(fecha_fin, fecha_inicio), 1, 7) = @p
             """, ("@p", periodo));
         var resumen = JsonSerializer.Serialize(new
         {

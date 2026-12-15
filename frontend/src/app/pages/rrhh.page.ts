@@ -16,12 +16,15 @@ import { PaginaBase } from '../core/pagina-base';
       <div class="acciones">
         @if (tab() === 'empleados' && puedeRrhh()) { <button class="btn btn-primario" type="button" (click)="abrirEmpleado()">+ Nuevo empleado</button> }
         @if (tab() === 'asistencia' && puedeRrhh()) { <button class="btn btn-primario" type="button" (click)="abrirAsistencia()">+ Registrar asistencia</button> }
+        @if (tab() === 'novedades' && puedeRrhh()) { <button class="btn btn-primario" type="button" (click)="abrirNovedad()">+ Nueva novedad</button> }
       </div>
     </header>
 
     <div class="tabs">
       <button class="tab" [class.activo]="tab() === 'empleados'" type="button" (click)="tab.set('empleados')">Empleados</button>
       <button class="tab" [class.activo]="tab() === 'asistencia'" type="button" (click)="tab.set('asistencia'); cargarAsistencias()">Asistencia</button>
+      <button class="tab" [class.activo]="tab() === 'novedades'" type="button" (click)="tab.set('novedades'); cargarNovedades()">Novedades</button>
+      <button class="tab" [class.activo]="tab() === 'planilla'" type="button" (click)="tab.set('planilla'); cargarPlanilla()">Planilla</button>
     </div>
 
     @if (aviso(); as mensaje) { <div class="aviso" [class.aviso-error]="esError()" [class.aviso-ok]="!esError()">{{ mensaje }}</div> }
@@ -51,7 +54,7 @@ import { PaginaBase } from '../core/pagina-base';
           </table>
         </div>
       </div>
-    } @else {
+    } @else if (tab() === 'asistencia') {
       <div class="tabla-card">
         <div class="tabla-card-cabecera">
           <h2>Asistencia diaria</h2>
@@ -77,6 +80,94 @@ import { PaginaBase } from '../core/pagina-base';
               }
             </tbody>
           </table>
+        </div>
+      </div>
+    } @else if (tab() === 'novedades') {
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera"><h2>Novedades de personal</h2><button class="btn btn-sm" type="button" (click)="cargarNovedades()">Actualizar</button></div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Fecha</th><th>Empleado</th><th>Área</th><th>Tipo</th><th class="num">Horas</th><th class="num">Monto</th><th>Detalle</th><th>Usuario</th></tr></thead>
+            <tbody>
+              @for (n of novedades(); track n['id']) {
+                <tr>
+                  <td>{{ fecha(n['fecha']) }}</td>
+                  <td class="principal">{{ n['empleado'] }}</td>
+                  <td>{{ n['area'] }}</td>
+                  <td><span class="badge {{ badge(n['tipo'] === 'adelanto' ? 'pendiente' : n['tipo'] === 'hora_extra' ? 'activo' : 'azul') }}">{{ estado(n['tipo']) }}</span></td>
+                  <td class="num">{{ n['horas'] ? num(n['horas'], 1) : '—' }}</td>
+                  <td class="num">{{ money(n['monto']) }}</td>
+                  <td>{{ n['detalle'] || '—' }}</td>
+                  <td>{{ n['usuario'] || '—' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="vacio">Sin novedades registradas.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    } @else {
+      <div class="kpi-grid">
+        <div class="kpi destacado"><span>Periodo</span><strong>{{ periodoPlanilla() }}</strong><small>Planilla base mensual</small></div>
+        <div class="kpi"><span>Empleados activos</span><strong>{{ (planilla()?.['empleados'] || []).length }}</strong><small>Incluye sueldo, extras y adelantos</small></div>
+        <div class="kpi"><span>Total neto</span><strong>{{ money(planilla()?.['totalNeto'] ?? 0) }}</strong><small>Neto del periodo</small></div>
+      </div>
+      <div class="tabla-card">
+        <div class="tabla-card-cabecera">
+          <h2>Planilla base</h2>
+          <div class="filtros">
+            <input type="month" [ngModel]="periodoPlanilla()" (ngModelChange)="periodoPlanilla.set($event); cargarPlanilla()" />
+          </div>
+        </div>
+        <div class="tabla-envoltorio">
+          <table class="tabla">
+            <thead><tr><th>Empleado</th><th>Área</th><th class="num">Sueldo base</th><th class="num">Extras</th><th class="num">Adelantos</th><th class="num">Neto</th></tr></thead>
+            <tbody>
+              @for (e of (planilla()?.['empleados'] || []); track e['empleadoId']) {
+                <tr>
+                  <td class="principal">{{ e['empleado'] }}</td>
+                  <td>{{ e['area'] }}</td>
+                  <td class="num">{{ money(e['sueldo']) }}</td>
+                  <td class="num">{{ money(e['extras']) }}</td>
+                  <td class="num">{{ money(e['adelantos']) }}</td>
+                  <td class="num principal">{{ money(e['neto']) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
+
+    @if (modalNovedad()) {
+      <div class="modal-fondo" (click)="modalNovedad.set(false)"></div>
+      <div class="modal">
+        <div class="modal-cabecera">
+          <div><h2>Nueva novedad de RRHH</h2><p>Horas extras, vacaciones, adelantos, contratos o exámenes</p></div>
+          <button class="btn-cerrar" type="button" (click)="modalNovedad.set(false)">✕</button>
+        </div>
+        <div class="modal-cuerpo">
+          <div class="form-grid">
+            <label class="campo"><span>Empleado</span>
+              <select [(ngModel)]="novedadForm.empleadoId">
+                @for (e of empleados(); track e['id']) { <option [ngValue]="e['id']">{{ e['nombre'] }} · {{ e['area'] }}</option> }
+              </select>
+            </label>
+            <label class="campo"><span>Tipo</span>
+              <select [(ngModel)]="novedadForm.tipo">
+                <option value="hora_extra">Hora extra</option><option value="vacacion">Vacaciones</option><option value="adelanto">Adelanto</option><option value="contrato">Contrato</option><option value="examen_medico">Examen médico</option>
+              </select>
+            </label>
+            <label class="campo"><span>Fecha</span><input type="date" [(ngModel)]="novedadForm.fecha" /></label>
+            <label class="campo"><span>Horas</span><input type="number" min="0" step="0.5" [(ngModel)]="novedadForm.horas" /></label>
+            <label class="campo"><span>Monto</span><input type="number" min="0" step="0.01" [(ngModel)]="novedadForm.monto" /></label>
+            <label class="campo ancho-total"><span>Detalle</span><input type="text" [(ngModel)]="novedadForm.detalle" /></label>
+          </div>
+        </div>
+        <div class="modal-pie">
+          <button class="btn" type="button" (click)="modalNovedad.set(false)">Cancelar</button>
+          <button class="btn btn-primario" type="button" [disabled]="guardando()" (click)="guardarNovedad()">Registrar</button>
         </div>
       </div>
     }
@@ -147,9 +238,13 @@ import { PaginaBase } from '../core/pagina-base';
 })
 export class RrhhPage extends PaginaBase implements OnInit {
   private readonly erp = inject(ErpService);
-  readonly tab = signal<'empleados' | 'asistencia'>('empleados');
+  readonly tab = signal<'empleados' | 'asistencia' | 'novedades' | 'planilla'>('empleados');
   readonly empleados = signal<Fila[]>([]);
   readonly asistencias = signal<Fila[]>([]);
+  readonly novedades = signal<Fila[]>([]);
+  readonly planilla = signal<Fila | null>(null);
+  readonly periodoPlanilla = signal(new Date().toISOString().slice(0, 7));
+  readonly modalNovedad = signal(false);
   readonly filtroFecha = signal(new Date().toISOString().slice(0, 10));
   readonly aviso = signal<string | null>(null);
   readonly esError = signal(false);
@@ -161,6 +256,7 @@ export class RrhhPage extends PaginaBase implements OnInit {
 
   empleadoForm = { documento: '', nombre: '', cargo: '', area: '', fechaIngreso: new Date().toISOString().slice(0, 10), sueldo: 0, activo: true };
   asistenciaForm = { empleadoId: 0, fecha: new Date().toISOString().slice(0, 10), estado: 'presente', horas: 8, observacion: '' };
+  novedadForm = { empleadoId: 0, tipo: 'hora_extra', fecha: new Date().toISOString().slice(0, 10), horas: 0, monto: 0, detalle: '' };
 
   ngOnInit(): void {
     this.cargarEmpleados();
@@ -177,6 +273,39 @@ export class RrhhPage extends PaginaBase implements OnInit {
     this.erp.get<Fila[]>('/api/asistencias', { fecha: this.filtroFecha() || null }).subscribe({
       next: (filas) => this.asistencias.set(filas),
       error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarNovedades(): void {
+    this.erp.get<Fila[]>('/api/rrhh/novedades').subscribe({
+      next: (filas) => this.novedades.set(filas),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  cargarPlanilla(): void {
+    this.erp.get<Fila>('/api/rrhh/planilla', { periodo: this.periodoPlanilla() }).subscribe({
+      next: (datos) => this.planilla.set(datos),
+      error: (error) => this.mostrar(this.erp.mensajeError(error), true),
+    });
+  }
+
+  abrirNovedad(): void {
+    this.novedadForm = { empleadoId: Number(this.empleados()[0]?.['id'] ?? 0), tipo: 'hora_extra', fecha: new Date().toISOString().slice(0, 10), horas: 0, monto: 0, detalle: '' };
+    this.modalNovedad.set(true);
+  }
+
+  guardarNovedad(): void {
+    if (this.guardando()) return;
+    this.guardando.set(true);
+    this.erp.post<Fila>('/api/rrhh/novedades', { ...this.novedadForm, empleadoId: Number(this.novedadForm.empleadoId), horas: Number(this.novedadForm.horas), monto: Number(this.novedadForm.monto) }).subscribe({
+      next: (n) => {
+        this.guardando.set(false);
+        this.modalNovedad.set(false);
+        this.mostrar(`Novedad de ${n['empleado']} registrada.`);
+        this.cargarNovedades();
+      },
+      error: (error) => { this.guardando.set(false); this.mostrar(this.erp.mensajeError(error), true); },
     });
   }
 

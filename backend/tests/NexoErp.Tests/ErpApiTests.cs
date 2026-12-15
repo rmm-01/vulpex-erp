@@ -88,7 +88,7 @@ public sealed class ErpApiTests : IDisposable
         Assert.Equal(10, reportes.GetProperty("valorizacion").GetArrayLength());
         Assert.Equal(4, reportes.GetProperty("ventasPorCliente").GetArrayLength());
         Assert.True(reportes.GetProperty("asistencia").GetArrayLength() >= 6);
-        Assert.Equal(2, reportes.GetProperty("produccion").GetArrayLength());
+        Assert.True(reportes.GetProperty("produccion").GetArrayLength() >= 4);
 
         var csv = await gerencia.GetAsync("/api/reportes/export?tipo=inventario");
         Assert.Equal(HttpStatusCode.OK, csv.StatusCode);
@@ -278,24 +278,23 @@ public sealed class ErpApiTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, cerrar.StatusCode);
         Assert.Equal("cerrado", (await LeerAsync(cerrar)).GetProperty("estado").GetString());
 
-        var parte = await operaciones.PostAsJsonAsync("/api/partes-produccion", new
+        var orden = await LeerAsync(await operaciones.PostAsJsonAsync("/api/manufactura/ordenes", new
         {
-            fecha = DateTime.UtcNow.ToString("yyyy-MM-dd"), turno = "Día", area = "Planta 3", toneladas = 150m, ley = 2.2m, responsable = "Ana Quispe",
+            productoId = 2, cantidadPlanificada = 10m, responsable = "Ana Quispe", observacion = "Orden de prueba",
+        }));
+        Assert.StartsWith("OP-", orden.GetProperty("numero").GetString());
+        var ordenId = orden.GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.OK, (await operaciones.PostAsync($"/api/manufactura/ordenes/{ordenId}/iniciar", null)).StatusCode);
+        var terminada = await LeerAsync(await operaciones.PostAsJsonAsync($"/api/manufactura/ordenes/{ordenId}/terminar", new { cantidadProducida = 9m, merma = 1m, observacion = "Cierre de lote" }));
+        Assert.Equal("terminada", terminada.GetProperty("estado").GetString());
+        Assert.Equal(9m, terminada.GetProperty("cantidadProducida").GetDecimal());
+
+        var inspeccion = await operaciones.PostAsJsonAsync("/api/calidad/inspecciones", new
+        {
+            ordenId, productoId = 2, muestra = "M-100", resultado = "aprobado", observacion = "Conforme", responsable = "Carla Núñez",
         });
-        Assert.Equal(HttpStatusCode.OK, parte.StatusCode);
-        Assert.Equal("Planta 3", (await LeerAsync(parte)).GetProperty("area").GetString());
-
-        var muestra = await operaciones.PostAsJsonAsync("/api/muestras", new { proyecto = "Sector Este", tipo = "Roca", responsable = "Carla Núñez" });
-        Assert.Equal(HttpStatusCode.OK, muestra.StatusCode);
-        var muestraJson = await LeerAsync(muestra);
-        var muestraId = muestraJson.GetProperty("id").GetInt64();
-        Assert.Equal("MUE-0004", muestraJson.GetProperty("codigo").GetString());
-
-        var analisis = await operaciones.PostAsJsonAsync($"/api/muestras/{muestraId}/analisis", new { elemento = "Au", ley = 3.1m, unidad = "g/t" });
-        Assert.Equal(HttpStatusCode.OK, analisis.StatusCode);
-        var conAnalisis = await LeerAsync(analisis);
-        Assert.Equal("en_analisis", conAnalisis.GetProperty("estado").GetString());
-        Assert.Equal(1, conAnalisis.GetProperty("analisis").GetArrayLength());
+        Assert.Equal(HttpStatusCode.OK, inspeccion.StatusCode);
+        Assert.Equal("aprobado", (await LeerAsync(inspeccion)).GetProperty("resultado").GetString());
 
         var tarea = await LeerAsync(await operaciones.PostAsJsonAsync("/api/tareas", new
         {
@@ -307,7 +306,7 @@ public sealed class ErpApiTests : IDisposable
         Assert.Equal("completada", (await LeerAsync(actualizada)).GetProperty("estado").GetString());
 
         var rrhh = await ComoAsync("rrhh", "rrhh123");
-        Assert.Equal(HttpStatusCode.Forbidden, (await rrhh.PostAsJsonAsync("/api/partes-produccion", new { turno = "Día", area = "X", toneladas = 1m, ley = 1m })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await rrhh.PostAsJsonAsync("/api/manufactura/ordenes", new { productoId = 1, cantidadPlanificada = 1m })).StatusCode);
     }
 
     [Fact]

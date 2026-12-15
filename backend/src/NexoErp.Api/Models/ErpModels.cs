@@ -32,3 +32,6 @@ public sealed record DevolucionRequest(long ProductoId, decimal Cantidad, string
 public sealed record LoteRequest(long ProductoId, long AlmacenId, string? Codigo, decimal? Cantidad, decimal? CostoUnitario, string? FechaVencimiento);
 public sealed record FlotaEventoRequest(long VehiculoId, string? Tipo, string? Detalle, decimal? Galones, decimal? Importe, decimal? Horometro, bool? Conforme);
 public sealed record NovedadRrhhRequest(long EmpleadoId, string? Tipo, string? Fecha, decimal? Horas, decimal? Monto, string? Detalle);
+public sealed record OrdenProduccionRequest(long ProductoId, decimal? CantidadPlanificada, string? Responsable, string? Observacion);
+public sealed record TerminarOrdenRequest(decimal? CantidadProducida, decimal? Merma, string? Observacion);
+public sealed record InspeccionCalidadRequest(long? OrdenId, long ProductoId, string? Muestra, string? Resultado, string? Defectos, string? Observacion, string? Responsable);

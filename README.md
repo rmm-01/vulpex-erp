@@ -1,6 +1,6 @@
 # Nexo ERP · gestión integral
 
-ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal API** y **SQLite**, con autenticación JWT, roles y permisos, operaciones transaccionales de ventas/compras/inventario, facturación interna, flota, RRHH, producción, laboratorio, tareas, reportes, exportación CSV, auditoría y dashboard ejecutivo.
+ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal API** y **SQLite**, con autenticación JWT, roles y permisos, operaciones transaccionales de ventas/compras/inventario, facturación interna con SUNAT simulada, manufactura, calidad, flota, RRHH con planilla base, tareas, reportes, exportación CSV, auditoría y dashboard ejecutivo.
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
@@ -21,8 +21,7 @@ Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, si
 | **Facturación** | Comprobantes internos (factura/boleta), series y correlativos, emisión desde pedidos despachados y anulación. |
 | **Flota y mantenimiento** | Vehículos, horómetros, vencimiento de documentos, órdenes de mantenimiento que cambian el estado del vehículo entre `operativo` y `en_taller`. |
 | **RRHH y asistencia** | Empleados (CRUD) y registro diario de asistencia con upsert por empleado/fecha. |
-| **Producción** | Partes diarios por turno y planta con toneladas, ley, responsables y acumulados. |
-| **Laboratorio y geología** | Muestras con código automático, estados y análisis de leyes por elemento. |
+| **Manufactura y calidad** | Órdenes de producción `planificada → en_proceso → terminada` con cantidades, merma y eficiencia; inspecciones de calidad con resultado aprobado/observado/rechazado. |
 | **Tareas** | Tablero de tareas con prioridad, responsable, fecha límite y cambios rápidos de estado. |
 | **Reportes** | Valorización de inventario, ventas por cliente, asistencia del mes, producción por área y exportación CSV autenticada. |
 | **Administración** | Usuarios y roles, parámetros generales y auditoría de operaciones. |
@@ -39,7 +38,7 @@ La contraseña se almacena con **PBKDF2-SHA256** (100.000 iteraciones, sal aleat
 | LOGISTICA | `logistica` | `logistica123` | Proveedores, órdenes de compra y recepción |
 | GERENCIA | `gerencia` | `gerencia123` | Consulta ejecutiva y reportes |
 | RRHH | `rrhh` | `rrhh123` | Empleados y asistencia |
-| OPERACIONES | `operaciones` | `operaciones123` | Flota, mantenimiento, producción, laboratorio y tareas |
+| OPERACIONES | `operaciones` | `operaciones123` | Flota, mantenimiento, manufactura, calidad y tareas |
 
 El menú lateral del frontend se filtra por rol y el backend vuelve a validar cada operación con `RequireAuthorization("...")`.
 
@@ -95,7 +94,7 @@ Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado
 ### Endurecimiento del núcleo (Fase 1)
 
 - **Concurrencia de stock**: las transacciones de escritura son `IMMEDIATE` y las salidas usan `UPDATE ... WHERE cantidad >= @cantidad`; las entradas usan `ON CONFLICT ... DO UPDATE SET cantidad = stock.cantidad + excluded.cantidad`. Dos despachos simultáneos no pueden dejar stock negativo.
-- **Secuencias atómicas**: pedidos (`PV-`), órdenes de compra (`OC-`), muestras (`MUE-`) y comprobantes (`F001`/`B001`) usan tablas de secuencia con `UPDATE ... RETURNING`, no `MAX(id)+1`.
+- **Secuencias atómicas**: pedidos (`PV-`), órdenes de compra (`OC-`), órdenes de producción (`OP-`), requerimientos (`REQ-`) y comprobantes (`F001`/`B001`) usan tablas de secuencia con `UPDATE ... RETURNING`, no `MAX(id)+1`.
 - **Auditoría transaccional**: ventas, compras, inventario y facturación escriben su evento de auditoría dentro de la misma transacción; si la operación falla no queda rastro y si confirma queda todo junto.
 - **Idempotencia**: cualquier `POST`/`PUT`/`PATCH`/`DELETE` autenticado puede enviar el header `Idempotency-Key` (máx. 100 caracteres). La misma clave + usuario + endpoint devuelve la respuesta original; usarla en otro endpoint responde `409 idempotency-conflict`.
 - **JWT endurecido**: el token incluye versión (`tv`) y en cada request se valida contra el usuario activo; desactivar, cambiar rol o cambiar contraseña revoca los tokens vigentes. En producción se rechaza el secreto de demo y se exige `Jwt:Secret`/`JWT_SECRET` de 32+ caracteres.
@@ -113,7 +112,7 @@ cd backend
 dotnet test NexoErp.slnx
 ```
 
-27 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, producción, laboratorio, tareas, administración, paginación, redondeo monetario y catálogos.
+28 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -131,7 +130,9 @@ backend/
       InventarioService.cs      Stock, kardex, movimientos, transferencias
       VentasService.cs          Pedidos, despacho y comprobantes
       ComprasService.cs         Órdenes de compra y recepción
-      OperacionesService.cs     Flota, producción, laboratorio y tareas
+      OperacionesService.cs     Flota, mantenimiento y tareas
+      ManufacturaService.cs     Órdenes de producción e inspecciones de calidad
+      SunatService.cs           XML UBL, firma RSA-SHA256 simulada y CDR
       RrhhService.cs            Empleados y asistencia
       ReportesService.cs        Dashboard, reportes y CSV
       AuditoriaService.cs       Registro transversal de operaciones
@@ -165,7 +166,9 @@ docs/                           Capturas y diagrama de arquitectura
 | Ventas | `/api/pedidos-venta`, `POST /api/pedidos-venta/{id}/confirmar`, `/despachar`, `/anular` |
 | Facturación | `/api/comprobantes`, `POST /api/comprobantes/desde-pedido/{id}`, `/api/comprobantes/{id}/anular`, `/api/series` |
 | Compras | `/api/ordenes-compra`, `POST /api/ordenes-compra/{id}/recibir`, `/anular` |
-| Operaciones | `/api/vehiculos`, `/api/mantenimientos`, `/api/partes-produccion`, `/api/muestras`, `/api/tareas` |
+| Manufactura | `/api/manufactura/ordenes`, `/iniciar`, `/terminar`, `/api/calidad/inspecciones` |
+| SUNAT simulada | `/api/sunat/estado`, `/api/sunat/comprobantes`, `/api/sunat/comprobantes/{id}/emitir`, `/xml`, `/baja` |
+| Flota/RRHH | `/api/vehiculos`, `/api/mantenimientos`, `/api/flota/eventos`, `/api/rrhh/novedades`, `/api/rrhh/planilla`, `/api/tareas` |
 | RRHH | `/api/empleados`, `/api/asistencias` |
 | Analítica | `GET /api/dashboard`, `GET /api/reportes`, `GET /api/reportes/export?tipo=inventario\|ventas\|comprobantes` |
 
@@ -176,7 +179,8 @@ Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `
 - **Demo local**: el secreto JWT de demostración solo se acepta en entorno `Development`; en producción configura `Jwt:Secret` o `JWT_SECRET` (32+ caracteres).
 - **Facturación interna**: no hay integración con SUNAT, firma digital, PDF ni envío de comprobantes; es un flujo de demostración.
 - **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones versionadas.
-- **Pendiente de mayor profundidad**: facturación electrónica/SUNAT, PDF/Excel/adjuntos, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, campañas/canje de leyes de laboratorio, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
+- **SUNAT simulada (no real)**: el módulo arma un XML tipo UBL 2.1, calcula digest SHA-256, firma con XMLDSig-like RSA-SHA256 (clave generada en memoria) y genera un CDR simulado con aceptado/rechazado/baja. No usa certificado digital real, no conecta con SUNAT ni tiene validez tributaria.
+- **Pendiente de mayor profundidad**: PDF/Excel/adjuntos, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
 - Los datos personales, clientes, proveedores y documentos son ficticios.
 
 ## Licencia

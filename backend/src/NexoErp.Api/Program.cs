@@ -38,6 +38,8 @@ builder.Services.AddSingleton<VentasService>();
 builder.Services.AddSingleton<ComprasService>();
 builder.Services.AddSingleton<OperacionesService>();
 builder.Services.AddSingleton<OperacionesExtraService>();
+builder.Services.AddSingleton<ManufacturaService>();
+builder.Services.AddSingleton<SunatService>();
 builder.Services.AddSingleton<FinanzasService>();
 builder.Services.AddSingleton<RrhhService>();
 builder.Services.AddSingleton<ReportesService>();

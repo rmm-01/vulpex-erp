@@ -84,6 +84,20 @@ export class ErpService {
     });
   }
 
+  descargarXml(comprobanteId: number): void {
+    this.http.get(`/api/sunat/comprobantes/${comprobanteId}/xml`, { responseType: 'text' }).subscribe({
+      next: (xml) => {
+        const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const enlace = document.createElement('a');
+        enlace.href = url;
+        enlace.download = `comprobante-${comprobanteId}.xml`;
+        enlace.click();
+        URL.revokeObjectURL(url);
+      },
+    });
+  }
+
   mensajeError(error: any, porDefecto = 'No se pudo completar la operación.'): string {
     return error?.error?.mensaje || error?.error?.error || porDefecto;
   }

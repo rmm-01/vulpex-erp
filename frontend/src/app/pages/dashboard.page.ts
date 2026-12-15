@@ -34,8 +34,8 @@ import { PaginaBase } from '../core/pagina-base';
         </div>
         <div class="kpi">
           <span>Producción del mes</span>
-          <strong>{{ num(kpis()['produccionMes']) }} t</strong>
-          <small>Partes de planta acumulados</small>
+          <strong>{{ num(kpis()['unidadesProducidas']) }} und</strong>
+          <small>Unidades terminadas en manufactura</small>
         </div>
         <div class="kpi">
           <span>Pedidos en curso</span>
