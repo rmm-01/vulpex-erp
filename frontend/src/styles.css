@@ -27,7 +27,9 @@ a { color: inherit; text-decoration: none; }
 .login-marca { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 .login-marca h1 { margin: 0 0 3px; font-size: 23px; }
 .login-marca p { margin: 0; color: var(--suave); font-size: 12.5px; }
-.logo-caja { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: var(--acento); background: rgba(45, 212, 191, 0.1); border: 1px solid rgba(45, 212, 191, 0.3); font-weight: 800; font-size: 17px; flex-shrink: 0; }
+.logo-caja { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: var(--acento); background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 800; font-size: 17px; flex-shrink: 0; }
+.logo-caja img { display: block; width: 26px; height: 26px; }
+.logo-caja.logo-grande img { width: 32px; height: 32px; }
 .logo-grande { width: 48px; height: 48px; font-size: 22px; }
 .login-form { display: flex; flex-direction: column; gap: 13px; }
 .login-demo { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--borde); }

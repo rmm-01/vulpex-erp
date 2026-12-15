@@ -1,10 +1,10 @@
-# Nexo ERP · gestión integral
+# Vulpex ERP · gestión integral
 
 ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal API** y **SQLite**, con autenticación JWT, roles y permisos, operaciones transaccionales de ventas/compras/inventario, facturación interna con SUNAT simulada, manufactura, calidad, flota, RRHH con planilla base, tareas, reportes, exportación CSV/Excel/PDF, auditoría y dashboard ejecutivo.
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
-![Recorrido por Nexo ERP: Dashboard, Comercial, Finanzas, Manufactura y SUNAT simulada](docs/demo.gif)
+![Recorrido por Vulpex ERP: Dashboard, Comercial, Finanzas, Manufactura y SUNAT simulada](docs/demo.gif)
 
 ![Arquitectura](docs/arquitectura.svg)
 
@@ -58,10 +58,10 @@ Requisitos: .NET SDK 10, Node.js 20+ (probado con Node 24).
 
 ```bash
 cd backend
-dotnet run --project src/NexoErp.Api --urls http://127.0.0.1:5090
+dotnet run --project src/VulpexErp.Api --urls http://127.0.0.1:5090
 ```
 
-La base SQLite se crea y siembra automáticamente en `backend/src/NexoErp.Api/data/nexo-erp.db` con 6 meses de operación ficticia: clientes, proveedores, productos, pedidos, comprobantes con pagos y notas, compras, requerimientos, devoluciones, flota, RRHH, lotes, manufactura, calidad, laboratorio y cierres. Para reiniciar los datos de demostración, entra como `admin` y usa **Reiniciar demo** en la barra superior (o `POST /api/demo/reiniciar`); también puedes borrar el archivo SQLite y reiniciar la API.
+La base SQLite se crea y siembra automáticamente en `backend/src/VulpexErp.Api/data/vulpex-erp.db` con 6 meses de operación ficticia: clientes, proveedores, productos, pedidos, comprobantes con pagos y notas, compras, requerimientos, devoluciones, flota, RRHH, lotes, manufactura, calidad, laboratorio y cierres. Para reiniciar los datos de demostración, entra como `admin` y usa **Reiniciar demo** en la barra superior (o `POST /api/demo/reiniciar`); también puedes borrar el archivo SQLite y reiniciar la API.
 
 ### Frontend en desarrollo
 
@@ -83,7 +83,7 @@ El build de Angular se emite dentro del backend:
 cd frontend
 npm run build
 cd ../backend
-dotnet run --project src/NexoErp.Api --urls http://127.0.0.1:5090
+dotnet run --project src/VulpexErp.Api --urls http://127.0.0.1:5090
 ```
 
 Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado, la versión de esquema aplicada y cantidad de tablas.
@@ -117,7 +117,7 @@ Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado
 
 ```bash
 cd backend
-dotnet test NexoErp.slnx
+dotnet test VulpexErp.slnx
 ```
 
 29 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
@@ -126,8 +126,8 @@ dotnet test NexoErp.slnx
 
 ```
 backend/
-  NexoErp.slnx
-  src/NexoErp.Api/
+  VulpexErp.slnx
+  src/VulpexErp.Api/
     Program.cs                  DI, JWT, políticas, CORS, manejo de errores
     Data/ErpDatabase.cs         Esquema SQLite, semilla ficticia, helpers
     Models/ErpModels.cs         DTOs de entrada y salida
@@ -145,7 +145,7 @@ backend/
       ReportesService.cs        Dashboard, reportes y CSV
       AuditoriaService.cs       Registro transversal de operaciones
     Endpoints/ErpEndpoints.cs   Mapa de rutas HTTP y autorización
-  tests/NexoErp.Tests/          xUnit + WebApplicationFactory (29 pruebas)
+  tests/VulpexErp.Tests/          xUnit + WebApplicationFactory (29 pruebas)
 frontend/
   src/app/
     core/                       Servicio HTTP, interceptor JWT, guard, modelos, formato

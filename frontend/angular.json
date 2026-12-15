@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "nexo-erp-frontend": {
+    "vulpex-erp-frontend": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:class": {
@@ -44,7 +44,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "outputPath": {
-              "base": "../backend/src/NexoErp.Api/wwwroot",
+              "base": "../backend/src/VulpexErp.Api/wwwroot",
               "browser": ""
             },
             "assets": [
@@ -96,10 +96,10 @@
           },
           "configurations": {
             "production": {
-              "buildTarget": "nexo-erp-frontend:build:production"
+              "buildTarget": "vulpex-erp-frontend:build:production"
             },
             "development": {
-              "buildTarget": "nexo-erp-frontend:build:development"
+              "buildTarget": "vulpex-erp-frontend:build:development"
             }
           },
           "defaultConfiguration": "development"

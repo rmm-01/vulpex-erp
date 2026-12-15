@@ -15,7 +15,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Pruebas backend
-        run: dotnet test backend/NexoErp.slnx --nologo
+        run: dotnet test backend/VulpexErp.slnx --nologo
 
   frontend:
     runs-on: ubuntu-latest

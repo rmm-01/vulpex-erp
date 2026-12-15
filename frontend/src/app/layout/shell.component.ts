@@ -16,9 +16,9 @@ interface ItemMenu {
     <div class="shell">
       <aside class="sidebar" [class.sidebar-abierta]="menuAbierto()">
         <div class="marca">
-          <span class="logo-caja">N</span>
+          <span class="logo-caja"><img src="favicon.svg" alt="" width="26" height="26" /></span>
           <div>
-            <strong>Nexo ERP</strong>
+            <strong>Vulpex ERP</strong>
             <span>Gestión integral</span>
           </div>
         </div>

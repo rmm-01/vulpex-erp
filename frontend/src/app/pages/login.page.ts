@@ -9,9 +9,9 @@ import { ErpService } from '../core/erp.service';
     <div class="login-fondo">
       <div class="login-panel">
         <div class="login-marca">
-          <span class="logo-caja logo-grande">N</span>
+          <span class="logo-caja logo-grande"><img src="favicon.svg" alt="" width="32" height="32" /></span>
           <div>
-            <h1>Nexo ERP</h1>
+            <h1>Vulpex ERP</h1>
             <p>Gestión comercial, logística, almacén, operaciones y finanzas</p>
           </div>
         </div>

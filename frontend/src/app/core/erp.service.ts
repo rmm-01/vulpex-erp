@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { Fila, Sesion, Usuario } from './models';
 
-const CLAVE_SESION = 'nexo_erp_sesion';
+const CLAVE_SESION = 'vulpex_erp_sesion';
 
 @Injectable({ providedIn: 'root' })
 export class ErpService {

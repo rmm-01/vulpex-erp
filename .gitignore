@@ -1,7 +1,7 @@
 # .NET
 backend/**/bin/
 backend/**/obj/
-backend/src/NexoErp.Api/wwwroot/
+backend/src/VulpexErp.Api/wwwroot/
 *.db
 *.db-shm
 *.db-wal

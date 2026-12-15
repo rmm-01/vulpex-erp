@@ -9,7 +9,7 @@
     </marker>
   </defs>
   <rect width="1040" height="560" rx="18" fill="url(#fondo)"/>
-  <text x="34" y="46" fill="#eef3ff" font-size="22" font-weight="700">Nexo ERP · arquitectura</text>
+  <text x="34" y="46" fill="#eef3ff" font-size="22" font-weight="700">Vulpex ERP · arquitectura</text>
   <text x="34" y="70" fill="#93a4c8" font-size="13">Angular 22 + .NET 10 minimal API + SQLite · JWT por roles · auditoría transversal</text>
 
   <rect x="34" y="110" width="230" height="380" rx="14" fill="#17203a" stroke="#2dd4bf" stroke-opacity=".55"/>

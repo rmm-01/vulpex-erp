@@ -6,9 +6,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Jwt__Secret: "${JWT_SECRET:?Define JWT_SECRET con al menos 32 caracteres}"
-      Erp__RutaBaseDatos: /data/nexo-erp.db
+      Erp__RutaBaseDatos: /data/vulpex-erp.db
     volumes:
-      - nexo-erp-data:/data
+      - vulpex-erp-data:/data
 
 volumes:
-  nexo-erp-data:
+  vulpex-erp-data:

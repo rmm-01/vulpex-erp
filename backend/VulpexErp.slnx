@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/VulpexErp.Api/VulpexErp.Api.csproj" />
+  <Project Path="tests/VulpexErp.Tests/VulpexErp.Tests.csproj" />
+</Solution>
