@@ -4,6 +4,16 @@ ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
+## Probar ahora
+
+| Opción | Cómo |
+|---|---|
+| **Windows** | Descarga [`VulpexERP-Demo-win-x64.zip`](https://github.com/rmm-01/vulpex-erp/releases/latest), descomprime, ejecuta `iniciar-demo.cmd` y abre `http://127.0.0.1:5090`. No requiere instalar .NET ni Node. |
+| **Codespaces** | [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rmm-01/vulpex-erp) |
+| **Docker / GHCR** | `docker run --rm -p 5090:5090 -e JWT_SECRET="una-clave-de-al-menos-32-caracteres" ghcr.io/rmm-01/vulpex-erp:demo` |
+
+Usuario demo principal: `admin / admin123` (más roles abajo). Todos los datos son ficticios y se restablecen con **Reiniciar demo**.
+
 ![Recorrido por Vulpex ERP: Dashboard, Comercial, Finanzas, Manufactura y SUNAT simulada](docs/demo.gif)
 
 ![Arquitectura](docs/arquitectura.svg)
@@ -139,7 +149,7 @@ cd backend
 dotnet test VulpexErp.slnx
 ```
 
-29 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
+30 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -164,7 +174,7 @@ backend/
       ReportesService.cs        Dashboard, reportes y CSV
       AuditoriaService.cs       Registro transversal de operaciones
     Endpoints/ErpEndpoints.cs   Mapa de rutas HTTP y autorización
-  tests/VulpexErp.Tests/          xUnit + WebApplicationFactory (29 pruebas)
+  tests/VulpexErp.Tests/          xUnit + WebApplicationFactory (30 pruebas)
 frontend/
   src/app/
     core/                       Servicio HTTP, interceptor JWT, guard, modelos, formato
