@@ -4,6 +4,9 @@ ERP de demostración full-stack construido con **Angular 22**, **.NET 10 minimal
 
 Proyecto de portafolio: marca genérica, datos ficticios y creado desde cero, sin información ni servicios de terceros.
 
+[![CI](https://github.com/rmm-01/vulpex-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/rmm-01/vulpex-erp/actions/workflows/ci.yml)
+[![Demo Docker](https://github.com/rmm-01/vulpex-erp/actions/workflows/publish-demo.yml/badge.svg)](https://github.com/rmm-01/vulpex-erp/actions/workflows/publish-demo.yml)
+
 ## Probar ahora
 
 | Opción | Cómo |
