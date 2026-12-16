@@ -264,8 +264,16 @@ public sealed class VentasService
         if (p.Cantidad > Convert.ToDecimal(linea["cantidad"], CultureInfo.InvariantCulture) - devuelto)
             throw ErpException.Conflicto("cantidad-excedida", "La cantidad devuelta supera la cantidad despachada del producto.");
         var almacen = await _db.ScalarLongAsync(conexion, tx, "SELECT id FROM almacenes ORDER BY id LIMIT 1");
-        var costo = Convert.ToDecimal(linea["costo"], CultureInfo.InvariantCulture);
-        await StockHelper.EntradaAsync(_db, conexion, tx, p.ProductoId, almacen, p.Cantidad, costo, $"Devolución pedido {pedido["numero"]}", Convert.ToString(pedido["numero"])!, usuarioId);
+        var numeroPedido = Convert.ToString(pedido["numero"])!;
+        var despacho = await _db.QueryOneAsync(conexion, tx, """
+            SELECT costo_unitario FROM movimientos_stock
+            WHERE referencia = @ref AND producto_id = @p AND tipo = 'salida'
+            ORDER BY id DESC LIMIT 1
+            """, ("@ref", numeroPedido), ("@p", p.ProductoId));
+        var costo = despacho is not null
+            ? Convert.ToDecimal(despacho["costo_unitario"], CultureInfo.InvariantCulture)
+            : Convert.ToDecimal(linea["costo"], CultureInfo.InvariantCulture);
+        await StockHelper.EntradaAsync(_db, conexion, tx, p.ProductoId, almacen, p.Cantidad, costo, $"Devolución pedido {numeroPedido}", numeroPedido, usuarioId);
         var monto = Math.Round(p.Cantidad * Convert.ToDecimal(linea["precio"], CultureInfo.InvariantCulture), 2, MidpointRounding.AwayFromZero);
         var id = await _db.ScalarLongAsync(conexion, tx, """
             INSERT INTO devoluciones (pedido_id, producto_id, cantidad, motivo, monto, fecha, usuario_id)
