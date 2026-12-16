@@ -38,13 +38,13 @@ Usuario demo principal: `admin / admin123` (más roles abajo). Todos los datos s
 | **Dashboard** | KPIs de ventas, facturación, producción, pedidos, compras, stock crítico, flota y asistencia; gráfico de ventas de 6 meses; alertas operativas; stock crítico y últimos movimientos. |
 | **Comercial** | Clientes (CRUD), pedidos de venta con líneas, subtotal/IGV/total, flujo `borrador → confirmado → despachado` o `anulado`, devoluciones parciales con reingreso de stock y nota de crédito automática; el despacho descuenta stock y registra kardex en una transacción. |
 | **Logística y compras** | Proveedores (CRUD), órdenes de compra `pendiente → recibida / anulada` y requerimientos con aprobación/rechazo por Gerencia y segregación de funciones. |
-| **Almacén e inventario** | Stock por almacén con alerta de mínimo, kardex, movimientos `entrada / salida / ajuste`, transferencias entre almacenes, catálogo de productos y lotes con control de vencimientos. |
+| **Almacén e inventario** | Stock por almacén con alerta de mínimo, **costo promedio ponderado** y valorización, kardex, movimientos `entrada / salida / ajuste`, transferencias entre almacenes, catálogo de productos y lotes con control de vencimientos. |
 | **Facturación** | Comprobantes internos (factura/boleta) con PDF de demostración, series y correlativos, emisión desde pedidos despachados, anulación y estado SUNAT simulado (aceptado, rechazado, baja). |
 | **Flota y mantenimiento** | Vehículos, horómetros, vencimiento de documentos, órdenes de mantenimiento que cambian el estado del vehículo entre `operativo` y `en_taller`, y eventos de checklist, combustible y horómetro. |
 | **RRHH y asistencia** | Empleados (CRUD), asistencia diaria con upsert por empleado/fecha, novedades (horas extra, vacaciones, adelantos, contratos, exámenes médicos) y planilla base mensual. |
 | **Manufactura y calidad** | Órdenes de producción `planificada → en_proceso → terminada` con cantidades, merma y eficiencia; inspecciones de calidad con resultado aprobado/observado/rechazado. |
 | **Tareas** | Tablero de tareas con prioridad, responsable, fecha límite y cambios rápidos de estado. |
-| **Reportes** | Valorización de inventario, ventas por cliente, asistencia del mes, producción por área, cierres mensuales y exportación autenticada CSV/Excel/PDF. |
+| **Reportes** | Valorización de inventario a costo promedio ponderado, ventas por cliente, asistencia del mes, producción por área, cierres mensuales y exportación autenticada CSV/Excel/PDF. |
 | **Administración** | Usuarios y roles, parámetros generales y auditoría de operaciones. |
 
 ## Roles y cuentas de demostración
@@ -125,7 +125,7 @@ Luego abre `http://127.0.0.1:5090`. La API expone `GET /api/salud` con el estado
 - **Finanzas y cobranzas** (`/api/finanzas/*` y pantalla Finanzas): cuentas por cobrar de comprobantes emitidos, cuentas por pagar de órdenes recibidas, pagos/cobros parciales con validación de saldo, resumen de flujo neto, movimientos de caja y notas de crédito/débito con tope por saldo.
 - **Requerimientos de compra con aprobación**: `REQ-0001` con secuencia atómica, estados pendiente/aprobado/rechazado y **segregación de funciones** (quien solicita no puede aprobar su propio requerimiento; solo Administrador/Gerencia aprueban).
 - **Devoluciones de ventas**: devolución parcial/total de líneas de pedidos despachados, reingreso transaccional al stock, registro de devolución y nota de crédito automática si el pedido tiene comprobante emitido.
-- **Inventario avanzado**: lotes con vencimiento y alertas `porVencer`, y **cierre mensual** con snapshot de ventas, compras, inventario valorizado y producción; impide doble cierre del mismo periodo.
+- **Inventario avanzado**: lotes con vencimiento y alertas `porVencer`, **costo promedio ponderado por almacén** (compras, ajustes y transferencias recalculan el promedio; despachos y salidas usan ese costo) y **cierre mensual** con snapshot de ventas, compras, inventario valorizado y producción; impide doble cierre del mismo periodo.
 - **Flota ampliada**: eventos de checklist, combustible (galones/importe) y horómetro; actualiza automáticamente el horómetro del vehículo.
 - **RRHH ampliado**: novedades de horas extras, vacaciones, adelantos, contratos y exámenes médicos; **planilla base mensual** con neto por empleado (`sueldo + extras - adelantos`).
 - **Plataforma**: OpenAPI en `/openapi/v1.json`, `Dockerfile` multi-stage con Angular + API en un solo contenedor, `docker-compose.yml` con volumen persistente y `JWT_SECRET` obligatorio, y workflow de CI (GitHub Actions) para tests .NET y build Angular.
@@ -152,7 +152,7 @@ cd backend
 dotnet test VulpexErp.slnx
 ```
 
-30 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
+31 pruebas de integración y unidad que cubren: hash de contraseñas, login/JWT/roles, revocación de tokens, bloqueo por intentos fallidos, idempotencia, dashboard y reportes/CSV, flujo completo de venta → despacho → facturación → anulación, stock insuficiente sin efectos parciales, despachos concurrentes sin sobreventa, numeración concurrente única, auditoría transaccional, compra → recepción, movimientos/transferencias/ajustes de stock, **valorización por costo promedio ponderado**, finanzas (CxC/CxP, pagos parciales, notas), requerimientos con segregación, devoluciones, lotes/vencimientos, cierre mensual, flota, RRHH/planilla, mantenimiento, manufactura, calidad, SUNAT simulada, tareas, administración, paginación, redondeo monetario y catálogos.
 
 ## Arquitectura
 
@@ -177,7 +177,7 @@ backend/
       ReportesService.cs        Dashboard, reportes y CSV
       AuditoriaService.cs       Registro transversal de operaciones
     Endpoints/ErpEndpoints.cs   Mapa de rutas HTTP y autorización
-  tests/VulpexErp.Tests/          xUnit + WebApplicationFactory (30 pruebas)
+  tests/VulpexErp.Tests/          xUnit + WebApplicationFactory (31 pruebas)
 frontend/
   src/app/
     core/                       Servicio HTTP, interceptor JWT, guard, modelos, formato
@@ -220,7 +220,7 @@ Todos los endpoints responden JSON en `camelCase`; los errores de negocio usan `
 - **Facturación interna**: no hay integración con SUNAT, firma digital, PDF ni envío de comprobantes; es un flujo de demostración.
 - **SQLite**: adecuado para la demo y pruebas de integración; para producción se migraría a SQL Server/PostgreSQL con migraciones versionadas.
 - **SUNAT simulada (no real)**: el módulo arma un XML tipo UBL 2.1, calcula digest SHA-256, firma con XMLDSig-like RSA-SHA256 (clave generada en memoria) y genera un CDR simulado con aceptado/rechazado/baja. No usa certificado digital real, no conecta con SUNAT ni tiene validez tributaria.
-- **Pendiente de mayor profundidad**: adjuntos y firma digital real, multi-moneda con tipo de cambio, costo promedio/PEPS por capas, inventario cíclico formal, planilla completa con leyes sociales, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
+- **Pendiente de mayor profundidad**: adjuntos y firma digital real, multi-moneda con tipo de cambio, valorización PEPS/capas por lote (hoy costo promedio ponderado por almacén), inventario cíclico formal, planilla completa con leyes sociales, y pruebas E2E del frontend. La planilla, los cierres y los requerimientos son flujos base funcionales, no módulos contables/legales completos.
 - Los datos personales, clientes, proveedores y documentos son ficticios.
 
 ## Licencia

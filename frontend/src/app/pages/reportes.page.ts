@@ -11,7 +11,7 @@ import { PaginaBase } from '../core/pagina-base';
     <header class="pagina-cabecera">
       <div>
         <h1>Reportes gerenciales</h1>
-        <p>Valorización de inventario, ventas, asistencia y producción</p>
+        <p>Valorización de inventario a costo promedio, ventas, asistencia y producción</p>
       </div>
       <div class="acciones">
         <select [ngModel]="tipoExportacion()" (ngModelChange)="tipoExportacion.set($event)" aria-label="Tipo de reporte a exportar">
@@ -33,7 +33,7 @@ import { PaginaBase } from '../core/pagina-base';
       <p class="cargando">Cargando reportes…</p>
     } @else {
       <div class="kpi-grid">
-        <div class="kpi destacado"><span>Valor inventario (costo)</span><strong>{{ money(totalCosto()) }}</strong><small>Existencias valorizadas al costo</small></div>
+        <div class="kpi destacado"><span>Valor inventario (costo)</span><strong>{{ money(totalCosto()) }}</strong><small>Existencias valorizadas al costo promedio</small></div>
         <div class="kpi"><span>Valor inventario (venta)</span><strong>{{ money(totalVenta()) }}</strong><small>Potencial de venta</small></div>
         <div class="kpi"><span>Ventas acumuladas</span><strong>{{ money(totalVentas()) }}</strong><small>Pedidos no anulados</small></div>
         <div class="kpi"><span>Unidades producidas</span><strong>{{ num(totalProduccion()) }} und</strong><small>Órdenes de manufactura del mes</small></div>
@@ -43,7 +43,7 @@ import { PaginaBase } from '../core/pagina-base';
         <div class="tabla-card-cabecera"><h2>Valorización de inventario</h2></div>
         <div class="tabla-envoltorio">
           <table class="tabla">
-            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="num">Stock</th><th class="num">Costo</th><th class="num">Precio</th><th class="num">Valor costo</th><th class="num">Valor venta</th></tr></thead>
+            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="num">Stock</th><th class="num">Costo prom.</th><th class="num">Precio</th><th class="num">Valor costo</th><th class="num">Valor venta</th></tr></thead>
             <tbody>
               @for (f of datos()!.valorizacion; track f['codigo']) {
                 <tr>

@@ -23,6 +23,8 @@ public sealed class InventarioService
             SELECT s.id, s.producto_id AS productoId, p.codigo, p.nombre AS producto, p.categoria, p.unidad,
                    s.almacen_id AS almacenId, a.nombre AS almacen, s.cantidad, p.stock_minimo AS stockMinimo,
                    CASE WHEN s.cantidad < p.stock_minimo THEN 1 ELSE 0 END AS bajoMinimo,
+                   COALESCE(NULLIF(s.costo_promedio, 0), p.costo) AS costoPromedio,
+                   ROUND(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo), 2) AS valorCosto,
                    p.costo, p.precio
             FROM stock s
             JOIN productos p ON p.id = s.producto_id
@@ -119,7 +121,11 @@ public sealed class InventarioService
         _ = await _db.QueryOneAsync(conexion, tx, "SELECT id FROM almacenes WHERE id = @a", ("@a", p.AlmacenDestinoId))
             ?? throw ErpException.NoEncontrado("Almacén destino no encontrado.");
         var referencia = $"TRF-{DateTime.UtcNow:yyyyMMddHHmmss}";
-        var costo = Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture);
+        var stockOrigen = await _db.QueryOneAsync(conexion, tx, "SELECT costo_promedio FROM stock WHERE producto_id = @p AND almacen_id = @a",
+            ("@p", p.ProductoId), ("@a", p.AlmacenOrigenId));
+        var costo = stockOrigen is not null && Convert.ToDecimal(stockOrigen["costo_promedio"], CultureInfo.InvariantCulture) > 0
+            ? Convert.ToDecimal(stockOrigen["costo_promedio"], CultureInfo.InvariantCulture)
+            : Convert.ToDecimal(producto["costo"], CultureInfo.InvariantCulture);
 
         var error = await StockHelper.SalidaAsync(_db, conexion, tx, p.ProductoId, p.AlmacenOrigenId, p.Cantidad, "transferencia_salida", p.Motivo.Trim(), referencia, usuarioId, costo);
         if (error is not null) throw ErpException.Conflicto("stock-insuficiente", error);
@@ -134,11 +140,18 @@ internal static class StockHelper
 {
     public static async Task EntradaAsync(ErpDatabase db, SqliteConnection conexion, SqliteTransaction tx, long productoId, long almacenId, decimal cantidad, decimal costo, string motivo, string referencia, long? usuarioId)
     {
-        // Upsert aritmético atómico: SUMAR sobre el valor actual dentro de la misma sentencia.
+        // Upsert atómico con costo promedio ponderado por almacén.
         await db.ExecAsync(conexion, tx, """
-            INSERT INTO stock (producto_id, almacen_id, cantidad) VALUES (@p, @a, @c)
-            ON CONFLICT(producto_id, almacen_id) DO UPDATE SET cantidad = stock.cantidad + excluded.cantidad
-            """, ("@p", productoId), ("@a", almacenId), ("@c", cantidad));
+            INSERT INTO stock (producto_id, almacen_id, cantidad, costo_promedio) VALUES (@p, @a, @c, @costo)
+            ON CONFLICT(producto_id, almacen_id) DO UPDATE SET
+                cantidad = stock.cantidad + excluded.cantidad,
+                costo_promedio = CASE
+                    WHEN stock.cantidad + excluded.cantidad > 0 THEN ROUND(
+                        (stock.cantidad * stock.costo_promedio + excluded.cantidad * excluded.costo_promedio)
+                        / (stock.cantidad + excluded.cantidad), 4)
+                    ELSE excluded.costo_promedio
+                END
+            """, ("@p", productoId), ("@a", almacenId), ("@c", cantidad), ("@costo", costo));
         await db.ExecAsync(conexion, tx, """
             INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
             VALUES (@f, @p, @a, 'entrada', @c, @costo, @m, @ref, @u)
@@ -149,21 +162,23 @@ internal static class StockHelper
     {
         var producto = await db.QueryOneAsync(conexion, tx, "SELECT nombre FROM productos WHERE id = @p", ("@p", productoId))
             ?? throw ErpException.NoEncontrado("Producto no encontrado.");
+        var stock = await db.QueryOneAsync(conexion, tx, "SELECT cantidad, costo_promedio FROM stock WHERE producto_id = @p AND almacen_id = @a", ("@p", productoId), ("@a", almacenId));
+        var actual = stock is null ? 0m : Convert.ToDecimal(stock["cantidad"], CultureInfo.InvariantCulture);
+        if (stock is null || actual < cantidad)
+            return $"Stock insuficiente para {producto["nombre"]}: disponible {actual:0.##}, requerido {cantidad:0.##}.";
         // Descuento condicional atómico: la base solo resta si hay saldo suficiente.
         var filasAfectadas = await db.ExecAsync(conexion, tx, """
             UPDATE stock SET cantidad = cantidad - @c
             WHERE producto_id = @p AND almacen_id = @a AND cantidad >= @c
             """, ("@c", cantidad), ("@p", productoId), ("@a", almacenId));
         if (filasAfectadas == 0)
-        {
-            var fila = await db.QueryOneAsync(conexion, tx, "SELECT cantidad FROM stock WHERE producto_id = @p AND almacen_id = @a", ("@p", productoId), ("@a", almacenId));
-            var actual = fila is null ? 0m : Convert.ToDecimal(fila["cantidad"], CultureInfo.InvariantCulture);
             return $"Stock insuficiente para {producto["nombre"]}: disponible {actual:0.##}, requerido {cantidad:0.##}.";
-        }
+        var costoPromedio = Convert.ToDecimal(stock["costo_promedio"], CultureInfo.InvariantCulture);
+        var costoSalida = Math.Round(costoPromedio > 0 ? costoPromedio : costo, 4, MidpointRounding.AwayFromZero);
         await db.ExecAsync(conexion, tx, """
             INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
             VALUES (@f, @p, @a, @t, @c, @costo, @m, @ref, @u)
-            """, ("@f", DateTime.UtcNow.ToString("s")), ("@p", productoId), ("@a", almacenId), ("@t", tipo), ("@c", cantidad), ("@costo", costo), ("@m", motivo), ("@ref", referencia), ("@u", usuarioId));
+            """, ("@f", DateTime.UtcNow.ToString("s")), ("@p", productoId), ("@a", almacenId), ("@t", tipo), ("@c", cantidad), ("@costo", costoSalida), ("@m", motivo), ("@ref", referencia), ("@u", usuarioId));
         return null;
     }
 }

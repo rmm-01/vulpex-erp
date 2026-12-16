@@ -55,7 +55,7 @@ public sealed class HardeningTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         var cuerpo = await LeerAsync(respuesta);
         Assert.True(cuerpo.GetProperty("ok").GetBoolean());
-        Assert.StartsWith("002_", cuerpo.GetProperty("esquema").GetString());
+        Assert.StartsWith("003_", cuerpo.GetProperty("esquema").GetString());
         Assert.Equal("nosniff", respuesta.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("DENY", respuesta.Headers.GetValues("X-Frame-Options").Single());
         Assert.Contains("default-src 'self'", respuesta.Headers.GetValues("Content-Security-Policy").Single());

@@ -91,7 +91,11 @@ public sealed class ReportesService
         var mes = DateTime.UtcNow.ToString("yyyy-MM");
         var valorizacion = await _db.QueryAsync("""
             SELECT p.codigo, p.nombre AS producto, p.categoria, COALESCE(SUM(s.cantidad), 0) AS stockTotal,
-                   p.costo, p.precio, ROUND(COALESCE(SUM(s.cantidad), 0) * p.costo, 2) AS valorCosto,
+                   CASE WHEN COALESCE(SUM(s.cantidad), 0) > 0
+                        THEN ROUND(SUM(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo)) / SUM(s.cantidad), 4)
+                        ELSE p.costo END AS costo,
+                   p.precio,
+                   COALESCE(ROUND(SUM(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo)), 2), 0) AS valorCosto,
                    ROUND(COALESCE(SUM(s.cantidad), 0) * p.precio, 2) AS valorVenta
             FROM productos p LEFT JOIN stock s ON s.producto_id = p.id
             GROUP BY p.id ORDER BY valorCosto DESC
@@ -133,7 +137,7 @@ public sealed class ReportesService
         {
             var reportes = await ReportesAsync();
             var filas = (List<Dictionary<string, object?>>)reportes["valorizacion"]!;
-            sb.AppendLine("Codigo,Producto,Categoria,Stock,Costo,Precio,ValorCosto,ValorVenta");
+            sb.AppendLine("Codigo,Producto,Categoria,Stock,CostoPromedio,Precio,ValorCosto,ValorVenta");
             foreach (var f in filas)
             {
                 sb.AppendLine(string.Join(',', new[]
@@ -273,12 +277,16 @@ public sealed class ReportesService
         {
             var filas = await _db.QueryAsync("""
                 SELECT p.codigo, p.nombre AS producto, p.categoria, COALESCE(SUM(s.cantidad), 0) AS stockTotal,
-                       p.costo, p.precio, ROUND(COALESCE(SUM(s.cantidad), 0) * p.costo, 2) AS valorCosto,
+                       CASE WHEN COALESCE(SUM(s.cantidad), 0) > 0
+                            THEN ROUND(SUM(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo)) / SUM(s.cantidad), 4)
+                            ELSE p.costo END AS costo,
+                       p.precio,
+                       COALESCE(ROUND(SUM(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo)), 2), 0) AS valorCosto,
                        ROUND(COALESCE(SUM(s.cantidad), 0) * p.precio, 2) AS valorVenta
                 FROM productos p LEFT JOIN stock s ON s.producto_id = p.id
                 GROUP BY p.id ORDER BY valorCosto DESC
                 """);
-            tablas.Add(("Inventario", ["Código", "Producto", "Categoría", "Stock", "Costo", "Precio", "Valor costo", "Valor venta"],
+            tablas.Add(("Inventario", ["Código", "Producto", "Categoría", "Stock", "Costo prom.", "Precio", "Valor costo", "Valor venta"],
                 filas.Select(f => new[] { F(f["codigo"]), F(f["producto"]), F(f["categoria"]), F(f["stockTotal"]), M(f["costo"]), M(f["precio"]), M(f["valorCosto"]), M(f["valorVenta"]) }).ToList()));
         }
         else if (tipo == "ventas")
@@ -399,7 +407,7 @@ public sealed class ReportesService
             FROM ordenes_compra WHERE estado = 'recibida' AND substr(fecha, 1, 7) = @p
             """, ("@p", periodo));
         var inventario = await _db.QueryOneAsync(conexion, tx, """
-            SELECT COALESCE(ROUND(SUM(s.cantidad * p.costo), 2), 0) AS valorCosto,
+            SELECT COALESCE(ROUND(SUM(s.cantidad * COALESCE(NULLIF(s.costo_promedio, 0), p.costo)), 2), 0) AS valorCosto,
                    COALESCE(ROUND(SUM(s.cantidad * p.precio), 2), 0) AS valorVenta
             FROM stock s JOIN productos p ON p.id = s.producto_id
             """);

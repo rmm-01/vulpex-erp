@@ -11,8 +11,8 @@
   },
   "forwardPorts": [5090, 4200],
   "portsAttributes": {
-    "5090": { "label": "Vulpex ERP API + frontend", "onAutoForward": "openPreview" },
-    "4200": { "label": "Angular dev server", "onAutoForward": "silent" }
+    "5090": { "label": "Vulpex ERP API (.NET)", "onAutoForward": "silent" },
+    "4200": { "label": "Vulpex ERP (Angular)", "onAutoForward": "openPreview" }
   },
   "postCreateCommand": "npm ci --prefix frontend && dotnet restore backend/VulpexErp.slnx",
   "postStartCommand": "bash -c 'cd \"$PWD\" && (cd frontend && nohup npm start -- --host 0.0.0.0 >/tmp/vulpex-angular.log 2>&1 &) && nohup dotnet run --project backend/src/VulpexErp.Api --urls http://0.0.0.0:5090 >/tmp/vulpex-api.log 2>&1 &'"

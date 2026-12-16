@@ -419,6 +419,56 @@ public sealed class ErpApiTests : IDisposable
         Assert.Equal("Almacén Norte", almacen.GetProperty("nombre").GetString());
     }
 
+    [Fact]
+    public async Task ValorizacionInventarioUsaCostoPromedioPonderado()
+    {
+        var logistica = await ComoAsync("logistica", "logistica123");
+        var almacen = await ComoAsync("almacen", "almacen123");
+        var gerencia = await ComoAsync("gerencia", "gerencia123");
+
+        var inicial = (await LeerAsync(await almacen.GetAsync("/api/stock?almacenId=1&q=MAT-001"))).EnumerateArray().First();
+        Assert.Equal(120m, inicial.GetProperty("cantidad").GetDecimal());
+        Assert.Equal(8.2m, inicial.GetProperty("costoPromedio").GetDecimal());
+        Assert.Equal(984m, inicial.GetProperty("valorCosto").GetDecimal());
+
+        var crear = await logistica.PostAsJsonAsync("/api/ordenes-compra", new
+        {
+            proveedorId = 1,
+            lineas = new[] { new { productoId = 1, cantidad = 80m, costoUnitario = 12.2m } },
+        });
+        Assert.Equal(HttpStatusCode.OK, crear.StatusCode);
+        var ordenId = (await LeerAsync(crear)).GetProperty("id").GetInt64();
+        var recibir = await almacen.PostAsJsonAsync($"/api/ordenes-compra/{ordenId}/recibir", new { almacenId = 1 });
+        Assert.Equal(HttpStatusCode.OK, recibir.StatusCode);
+
+        var trasCompra = (await LeerAsync(await almacen.GetAsync("/api/stock?almacenId=1&q=MAT-001"))).EnumerateArray().First();
+        Assert.Equal(200m, trasCompra.GetProperty("cantidad").GetDecimal());
+        Assert.Equal(9.8m, trasCompra.GetProperty("costoPromedio").GetDecimal());
+        Assert.Equal(1960m, trasCompra.GetProperty("valorCosto").GetDecimal());
+
+        var transferir = await almacen.PostAsJsonAsync("/api/stock/transferir", new
+        {
+            productoId = 1, almacenOrigenId = 1, almacenDestinoId = 2, cantidad = 20m, motivo = "Traslado a costo promedio",
+        });
+        Assert.Equal(HttpStatusCode.OK, transferir.StatusCode);
+
+        var origen = (await LeerAsync(await almacen.GetAsync("/api/stock?almacenId=1&q=MAT-001"))).EnumerateArray().First();
+        Assert.Equal(180m, origen.GetProperty("cantidad").GetDecimal());
+        Assert.Equal(9.8m, origen.GetProperty("costoPromedio").GetDecimal());
+        Assert.Equal(1764m, origen.GetProperty("valorCosto").GetDecimal());
+
+        var destino = (await LeerAsync(await almacen.GetAsync("/api/stock?almacenId=2&q=MAT-001"))).EnumerateArray().First();
+        Assert.Equal(55m, destino.GetProperty("cantidad").GetDecimal());
+        Assert.Equal(8.7818m, decimal.Round(destino.GetProperty("costoPromedio").GetDecimal(), 4));
+        Assert.Equal(483m, destino.GetProperty("valorCosto").GetDecimal());
+
+        var reportes = await LeerAsync(await gerencia.GetAsync("/api/reportes"));
+        var fila = reportes.GetProperty("valorizacion").EnumerateArray().First(f => f.GetProperty("codigo").GetString() == "MAT-001");
+        Assert.Equal(235m, fila.GetProperty("stockTotal").GetDecimal());
+        Assert.Equal(2247m, fila.GetProperty("valorCosto").GetDecimal());
+        Assert.Equal(9.5617m, decimal.Round(fila.GetProperty("costo").GetDecimal(), 4));
+    }
+
     public void Dispose()
     {
         _anonimo.Dispose();

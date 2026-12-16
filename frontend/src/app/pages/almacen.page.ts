@@ -48,7 +48,7 @@ import { PaginaBase } from '../core/pagina-base';
         </div>
         <div class="tabla-envoltorio">
           <table class="tabla">
-            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Almacén</th><th class="num">Stock</th><th class="num">Mínimo</th><th class="num">Costo</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Almacén</th><th class="num">Stock</th><th class="num">Mínimo</th><th class="num">Costo prom.</th><th class="num">Valor</th><th>Estado</th></tr></thead>
             <tbody>
               @for (s of stock(); track s['id']) {
                 <tr>
@@ -58,13 +58,14 @@ import { PaginaBase } from '../core/pagina-base';
                   <td>{{ s['almacen'] }}</td>
                   <td class="num">{{ num(s['cantidad'], 1) }} {{ s['unidad'] }}</td>
                   <td class="num">{{ num(s['stockMinimo'], 1) }}</td>
-                  <td class="num">{{ money(s['costo']) }}</td>
+                  <td class="num">{{ money(s['costoPromedio']) }}</td>
+                  <td class="num">{{ money(s['valorCosto']) }}</td>
                   <td>
                     @if (s['bajoMinimo']) { <span class="badge rojo">Stock bajo</span> } @else { <span class="badge verde">Normal</span> }
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="8" class="vacio">Sin existencias para el filtro.</td></tr>
+                <tr><td colspan="9" class="vacio">Sin existencias para el filtro.</td></tr>
               }
             </tbody>
           </table>

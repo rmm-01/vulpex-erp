@@ -141,6 +141,12 @@ public sealed class ErpDatabase
         }
         Ejecutar(conexion, null, Esquema);
         AsegurarColumna(conexion, "usuarios", "token_version", "INTEGER NOT NULL DEFAULT 1");
+        if (AsegurarColumna(conexion, "stock", "costo_promedio", "REAL NOT NULL DEFAULT 0"))
+        {
+            Ejecutar(conexion, null, """
+                UPDATE stock SET costo_promedio = COALESCE((SELECT p.costo FROM productos p WHERE p.id = stock.producto_id), 0)
+                """);
+        }
         using (var migracion = conexion.CreateCommand())
         {
             migracion.CommandText = """
@@ -160,6 +166,7 @@ public sealed class ErpDatabase
         }
         AsegurarSecuencias(conexion);
         RegistrarMigracion(conexion, "002_robustez_concurrencia_idempotencia");
+        RegistrarMigracion(conexion, "003_costo_promedio_stock");
     }
 
     private static void RegistrarMigracion(SqliteConnection conexion, string id)
@@ -171,7 +178,7 @@ public sealed class ErpDatabase
         comando.ExecuteNonQuery();
     }
 
-    private static void AsegurarColumna(SqliteConnection conexion, string tabla, string columna, string definicion)
+    private static bool AsegurarColumna(SqliteConnection conexion, string tabla, string columna, string definicion)
     {
         var existe = false;
         using (var info = conexion.CreateCommand())
@@ -183,10 +190,11 @@ public sealed class ErpDatabase
                 if (string.Equals(lector.GetString(1), columna, StringComparison.OrdinalIgnoreCase)) existe = true;
             }
         }
-        if (existe) return;
+        if (existe) return false;
         using var alter = conexion.CreateCommand();
         alter.CommandText = $"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}";
         alter.ExecuteNonQuery();
+        return true;
     }
 
     private static void AsegurarSecuencias(SqliteConnection conexion)
@@ -299,7 +307,7 @@ public sealed class ErpDatabase
         };
         foreach (var s in stockInicial)
         {
-            Ejecutar(conexion, tx, "INSERT INTO stock (producto_id, almacen_id, cantidad) VALUES (@p, @a, @c)", ("@p", s.Producto), ("@a", s.Almacen), ("@c", s.Cantidad));
+            Ejecutar(conexion, tx, "INSERT INTO stock (producto_id, almacen_id, cantidad, costo_promedio) VALUES (@p, @a, @c, @costo)", ("@p", s.Producto), ("@a", s.Almacen), ("@c", s.Cantidad), ("@costo", s.Costo));
             Ejecutar(conexion, tx, """
                 INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
                 VALUES (@f, @p, @a, 'entrada', @c, @costo, 'Saldo inicial', 'SEED', 1)
@@ -524,8 +532,8 @@ public sealed class ErpDatabase
         };
         foreach (var s in stockNuevos)
         {
-            Ejecutar(conexion, tx, "INSERT INTO stock (producto_id, almacen_id, cantidad) VALUES (@p, @a, @c)",
-                ("@p", s.Producto), ("@a", s.Almacen), ("@c", s.Cantidad));
+            Ejecutar(conexion, tx, "INSERT INTO stock (producto_id, almacen_id, cantidad, costo_promedio) VALUES (@p, @a, @c, @costo)",
+                ("@p", s.Producto), ("@a", s.Almacen), ("@c", s.Cantidad), ("@costo", CostoProducto(s.Producto)));
             Ejecutar(conexion, tx, """
                 INSERT INTO movimientos_stock (fecha, producto_id, almacen_id, tipo, cantidad, costo_unitario, motivo, referencia, usuario_id)
                 VALUES (@f, @p, @a, 'entrada', @c, @costo, 'Saldo inicial', 'SEED', 1)
@@ -1008,6 +1016,7 @@ public sealed class ErpDatabase
             producto_id INTEGER NOT NULL REFERENCES productos(id),
             almacen_id INTEGER NOT NULL REFERENCES almacenes(id),
             cantidad REAL NOT NULL DEFAULT 0,
+            costo_promedio REAL NOT NULL DEFAULT 0,
             UNIQUE(producto_id, almacen_id)
         );
         CREATE TABLE IF NOT EXISTS movimientos_stock (
