@@ -52,6 +52,25 @@ El menú lateral del frontend se filtra por rol y el backend vuelve a validar ca
 
 ## Cómo correrlo
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rmm-01/vulpex-erp)
+
+### Descargar demo (Windows)
+
+[Última release](https://github.com/rmm-01/vulpex-erp/releases/latest)
+
+- **`VulpexERP-Demo-win-x64.zip`**: backend .NET 10 self-contained + frontend Angular + SQLite ya compilados. Descomprime, ejecuta `iniciar-demo.cmd` y abre `http://127.0.0.1:5090`. No requiere instalar .NET ni Node.
+- Incluye `LEEME-DEMO.txt`, credenciales de los roles de demostración, datos ficticios de 6 meses y **Reiniciar demo** para admin.
+
+### Docker / GHCR
+
+```bash
+docker run --rm -p 5090:5090 -e JWT_SECRET="una-clave-de-al-menos-32-caracteres" ghcr.io/rmm-01/vulpex-erp:demo
+```
+
+O con `docker-compose` define `JWT_SECRET` y ejecuta `docker compose up --build`. La imagen se publica automáticamente en GHCR al crear un tag `v*` o manualmente desde GitHub Actions.
+
+### Local
+
 Requisitos: .NET SDK 10, Node.js 20+ (probado con Node 24).
 
 ### Backend

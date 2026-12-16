@@ -25,7 +25,8 @@ public sealed class JwtTokens
 
     public static string ObtenerSecreto(IConfiguration configuracion, IHostEnvironment entorno)
     {
-        var secret = configuracion["Jwt:Secret"] ?? Environment.GetEnvironmentVariable("JWT_SECRET");
+        var variableEntorno = Environment.GetEnvironmentVariable("JWT_SECRET");
+        var secret = !string.IsNullOrWhiteSpace(variableEntorno) ? variableEntorno : configuracion["Jwt:Secret"];
         if (string.IsNullOrWhiteSpace(secret) || secret.Length < 32)
         {
             throw new InvalidOperationException("Jwt:Secret (o variable JWT_SECRET) debe existir y tener al menos 32 caracteres.");

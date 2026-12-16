@@ -1,0 +1,19 @@
+{
+  "name": "Vulpex ERP",
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "features": {
+    "ghcr.io/devcontainers/features/dotnet:2": {
+      "version": "10.0"
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "forwardPorts": [5090, 4200],
+  "portsAttributes": {
+    "5090": { "label": "Vulpex ERP API + frontend", "onAutoForward": "openPreview" },
+    "4200": { "label": "Angular dev server", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "npm ci --prefix frontend && dotnet restore backend/VulpexErp.slnx",
+  "postStartCommand": "bash -c 'cd \"$PWD\" && (cd frontend && nohup npm start -- --host 0.0.0.0 >/tmp/vulpex-angular.log 2>&1 &) && nohup dotnet run --project backend/src/VulpexErp.Api --urls http://0.0.0.0:5090 >/tmp/vulpex-api.log 2>&1 &'"
+}

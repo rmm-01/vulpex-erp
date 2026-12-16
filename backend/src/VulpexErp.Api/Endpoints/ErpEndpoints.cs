@@ -25,7 +25,7 @@ public static class ErpEndpoints
             {
                 ok = true,
                 servicio = "Vulpex ERP",
-                version = "1.0.0",
+                version = "1.1.0",
                 esquema = await db.UltimaMigracionAsync(),
                 tablas = fila?["tablas"],
             });
